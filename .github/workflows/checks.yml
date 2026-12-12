@@ -1,0 +1,23 @@
+# Cheap checks on every push / PR (GitHub-hosted runner, ~1 min).
+name: checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patches apply to pinned version
+        run: python3 scripts/verify_patches.py
+      - name: Shell scripts
+        run: shellcheck -x -e SC1091 scripts/*.sh
+      - name: Test extension
+        run: |
+          for f in test-extension/sidechat/*.js; do node --check "$f"; done
+          python3 -m json.tool test-extension/sidechat/manifest.json > /dev/null

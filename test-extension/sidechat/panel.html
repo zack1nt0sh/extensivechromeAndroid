@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Side Chat Probe</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; padding: 12px; }
+  h1 { font-size: 16px; margin: 0 0 8px; }
+  li { margin: 4px 0; }
+  .ok::before { content: "✅ "; } .ng::before { content: "❌ "; }
+  pre { white-space: pre-wrap; background: #8881; padding: 8px; border-radius: 6px; max-height: 40vh; overflow: auto; }
+  button { font-size: 14px; padding: 8px 12px; }
+</style>
+<h1>Side Chat Probe</h1>
+<ul id="checks"></ul>
+<button id="read">このページを読み取る</button>
+<pre id="out"></pre>
+<script src="panel.js"></script>
+</html>

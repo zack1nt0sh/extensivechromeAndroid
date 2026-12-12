@@ -1,0 +1,36 @@
+# Release build of ExtensiveChrome (Chromium "desktop Android" flavor).
+# Copied to out/Release/args.gn by scripts/build.sh.
+
+target_os = "android"
+target_cpu = "arm64"
+
+# --- What makes extensions work -------------------------------------------
+# Turns on Chromium's desktop-Android configuration, which compiles the
+# extensions platform (enable_desktop_android_extensions -> enable_extensions_core),
+# chrome://extensions, the Web Store install flow and the chrome.sidePanel API.
+is_desktop_android = true
+
+# --- Release / security hardening -----------------------------------------
+is_official_build = true
+is_debug = false
+dcheck_always_on = false
+symbol_level = 1
+blink_symbol_level = 0
+v8_symbol_level = 0
+# Keep Control Flow Integrity / PartitionAlloc / MiraclePtr defaults from
+# upstream: do NOT override use_partition_alloc*, enable_backup_ref_ptr*, etc.
+
+# --- Branding / coexistence with Google Chrome ------------------------------
+# A distinct package name so it installs side by side with Chrome.
+chrome_public_manifest_package = "io.github.extensivechrome.browser"
+
+# --- Codecs -------------------------------------------------------------------
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+
+# --- Google services (optional, see docs/SECURITY.md) ------------------------
+# Safe Browsing / Sync need Google API keys. Put them in config/args.local.gn
+# (git-ignored), e.g.:
+#   google_api_key = "..."
+#   google_default_client_id = "..."
+#   google_default_client_secret = "..."

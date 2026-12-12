@@ -1,0 +1,9 @@
+/chromium/
+/out/
+/depot_tools/
+/dist/
+config/args.local.gn
+keystore/
+*.keystore
+*.jks
+__pycache__/

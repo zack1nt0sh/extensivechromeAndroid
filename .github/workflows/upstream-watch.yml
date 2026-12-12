@@ -1,0 +1,65 @@
+# Daily: detect a new Chrome stable for Android, check our patches against it
+# (no checkout needed), and open a version-bump PR -- or an issue if a patch
+# needs rebasing. Merging the PR triggers build.yml.
+name: upstream-watch
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # every 6 hours: security releases matter
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: up
+        run: python3 scripts/check_upstream.py
+
+      - name: Verify patches against new stable
+        id: verify
+        if: steps.up.outputs.newer == 'true'
+        continue-on-error: true
+        run: python3 scripts/verify_patches.py "${{ steps.up.outputs.latest }}" | tee verify.log
+
+      - name: Open bump PR
+        if: steps.up.outputs.newer == 'true' && steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.up.outputs.latest }}
+          CUR: ${{ steps.up.outputs.current }}
+        run: |
+          BR="bump/$VER"
+          if git ls-remote --exit-code origin "refs/heads/$BR" >/dev/null; then
+            echo "PR branch $BR already exists"; exit 0
+          fi
+          echo "$VER" > config/chromium_version
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BR"
+          git commit -am "Bump Chromium $CUR -> $VER"
+          git push origin "$BR"
+          gh pr create --base "${{ github.event.repository.default_branch }}" --head "$BR" \
+            --title "Bump Chromium to $VER (Chrome stable)" \
+            --body "Chrome stable for Android is now **$VER** (was $CUR). All patches apply cleanly (verify_patches.py). Merge to trigger a release build. Release notes: https://chromereleases.googleblog.com/"
+
+      - name: Report patch breakage
+        if: steps.up.outputs.newer == 'true' && steps.verify.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.up.outputs.latest }}
+        run: |
+          TITLE="Patches need rebase for Chromium $VER"
+          if gh issue list --state open --search "\"$TITLE\" in:title" --json number -q '.[0].number' | grep -q .; then
+            echo "issue exists"; exit 0
+          fi
+          { echo "New Chrome stable **$VER** is out but some patches no longer apply."; echo;
+            echo '```'; cat verify.log; echo '```'; echo;
+            echo "Fix: on the build machine run \`scripts/refresh_patches.sh $VER\` (docs/UPDATING.md)."; } > body.md
+          gh issue create --title "$TITLE" --body-file body.md

@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ExtensiveChrome <noreply@example.invalid>
+Date: Sat, 12 Dec 2026 11:49:15 +0000
+Subject: [PATCH 2/2] Show the side panel as a full-width overlay on compact
+ windows
+
+Upstream reserves MIN_WEB_CONTENTS_WIDTH_DP (412dp) for the page before any
+side UI may take space. Phones in portrait are 360-430dp wide, so the
+available width is always 0 and extension side panels can never open
+(sidePanel.open() succeeds but nothing is shown).
+
+On windows narrower than 412dp + COMPACT_MIN_SIDE_PANEL_WIDTH_DP (280dp),
+reserve no width for the page and let the side panel fill the window.
+Wider windows (tablets, phones in landscape, foldables, desktop mode)
+keep the upstream side-by-side layout unchanged.
+
+Pass --disable-compact-side-panel to restore upstream behavior.
+---
+ .../SidePanelContainerCoordinatorImpl.java    | 12 +++++--
+ .../ui/side_ui/SideUiCoordinatorImpl.java     | 21 ++++++++++--
+ .../browser/ui/side_ui/SideUiCoordinator.java | 32 +++++++++++++++++++
+ 3 files changed, 60 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/ui/side_panel/internal/android/java/src/org/chromium/chrome/browser/ui/side_panel/SidePanelContainerCoordinatorImpl.java b/chrome/browser/ui/side_panel/internal/android/java/src/org/chromium/chrome/browser/ui/side_panel/SidePanelContainerCoordinatorImpl.java
+index 37a868a..b2a16e3 100644
+--- a/chrome/browser/ui/side_panel/internal/android/java/src/org/chromium/chrome/browser/ui/side_panel/SidePanelContainerCoordinatorImpl.java
++++ b/chrome/browser/ui/side_panel/internal/android/java/src/org/chromium/chrome/browser/ui/side_panel/SidePanelContainerCoordinatorImpl.java
+@@ -689,2 +689,8 @@ final class SidePanelContainerCoordinatorImpl
+             int availableWidthDp, int windowWidthDp, int minSidePanelContainerWidthDp) {
++        // 0. ExtensiveChrome: on compact windows (phones in portrait) the side panel is a
++        // full-width overlay, so use all of the available space.
++        if (SideUiCoordinator.isCompactWindow(windowWidthDp)) {
++            return availableWidthDp >= minSidePanelContainerWidthDp ? availableWidthDp : 0;
++        }
++
+         // 1. Check if we can use the fixed, larger width.
+@@ -733,4 +739,6 @@ final class SidePanelContainerCoordinatorImpl
+             int minSidePanelContainerWidthDp) {
+-        // No user-picked width, so fall back to the automatic width breakpoints.
+-        if (userResizedWidthPx == null) {
++        // No user-picked width (or a compact window, where user resizing does not apply), so
++        // fall back to the automatic width breakpoints.
++        if (userResizedWidthPx == null
++                || SideUiCoordinator.isCompactWindow(ViewUtils.pxToDp(context, windowWidthPx))) {
+             return ViewUtils.dpToPx(
+diff --git a/chrome/browser/ui/side_ui/internal/android/java/src/org/chromium/chrome/browser/ui/side_ui/SideUiCoordinatorImpl.java b/chrome/browser/ui/side_ui/internal/android/java/src/org/chromium/chrome/browser/ui/side_ui/SideUiCoordinatorImpl.java
+index 40c6e1f..fa49c58 100644
+--- a/chrome/browser/ui/side_ui/internal/android/java/src/org/chromium/chrome/browser/ui/side_ui/SideUiCoordinatorImpl.java
++++ b/chrome/browser/ui/side_ui/internal/android/java/src/org/chromium/chrome/browser/ui/side_ui/SideUiCoordinatorImpl.java
+@@ -370,3 +370,8 @@ final class SideUiCoordinatorImpl
+         @Px int windowWidth = getWindowWidth();
+-        @Px int minWebContentsWidth = ViewUtils.dpToPx(mParentActivity, MIN_WEB_CONTENTS_WIDTH_DP);
++        @Px
++        int minWebContentsWidth =
++                ViewUtils.dpToPx(
++                        mParentActivity,
++                        SideUiCoordinator.getMinWebContentsWidthDp(
++                                ViewUtils.pxToDp(mParentActivity, windowWidth)));
+         boolean isFullscreen = mFullscreenManager.getPersistentFullscreenMode();
+@@ -391,3 +396,8 @@ final class SideUiCoordinatorImpl
+         @Px int windowWidth = getWindowWidth();
+-        @Px int minWebContentsWidth = ViewUtils.dpToPx(mParentActivity, MIN_WEB_CONTENTS_WIDTH_DP);
++        @Px
++        int minWebContentsWidth =
++                ViewUtils.dpToPx(
++                        mParentActivity,
++                        SideUiCoordinator.getMinWebContentsWidthDp(
++                                ViewUtils.pxToDp(mParentActivity, windowWidth)));
+         boolean isFullscreen = mFullscreenManager.getPersistentFullscreenMode();
+@@ -613,3 +623,8 @@ final class SideUiCoordinatorImpl
+         @Px int windowWidth = getWindowWidth();
+-        @Px int minWebContentsWidth = ViewUtils.dpToPx(mParentActivity, MIN_WEB_CONTENTS_WIDTH_DP);
++        @Px
++        int minWebContentsWidth =
++                ViewUtils.dpToPx(
++                        mParentActivity,
++                        SideUiCoordinator.getMinWebContentsWidthDp(
++                                ViewUtils.pxToDp(mParentActivity, windowWidth)));
+         boolean isFullscreen = mFullscreenManager.getPersistentFullscreenMode();
+diff --git a/chrome/browser/ui/side_ui/public/android/java/src/org/chromium/chrome/browser/ui/side_ui/SideUiCoordinator.java b/chrome/browser/ui/side_ui/public/android/java/src/org/chromium/chrome/browser/ui/side_ui/SideUiCoordinator.java
+index 83d9893..44a146c 100644
+--- a/chrome/browser/ui/side_ui/public/android/java/src/org/chromium/chrome/browser/ui/side_ui/SideUiCoordinator.java
++++ b/chrome/browser/ui/side_ui/public/android/java/src/org/chromium/chrome/browser/ui/side_ui/SideUiCoordinator.java
+@@ -34,2 +34,34 @@ public interface SideUiCoordinator extends SideUiStateProvider {
+ 
++    /**
++     * ExtensiveChrome: smallest side panel width (in dp) that is still useful next to the page.
++     * Windows narrower than {@code MIN_WEB_CONTENTS_WIDTH_DP + COMPACT_MIN_SIDE_PANEL_WIDTH_DP}
++     * (i.e. phones in portrait) are treated as "compact": the side panel is shown as a
++     * full-width overlay instead of never being shown at all.
++     */
++    int COMPACT_MIN_SIDE_PANEL_WIDTH_DP = 280;
++
++    /** ExtensiveChrome: command-line switch that restores upstream (no compact) behavior. */
++    String DISABLE_COMPACT_SIDE_PANEL_SWITCH = "disable-compact-side-panel";
++
++    /**
++     * ExtensiveChrome: whether a window of {@code windowWidthDp} uses the compact (full-width
++     * overlay) side panel layout.
++     */
++    static boolean isCompactWindow(int windowWidthDp) {
++        if (org.chromium.base.CommandLine.isInitialized()
++                && org.chromium.base.CommandLine.getInstance()
++                        .hasSwitch(DISABLE_COMPACT_SIDE_PANEL_SWITCH)) {
++            return false;
++        }
++        return windowWidthDp < MIN_WEB_CONTENTS_WIDTH_DP + COMPACT_MIN_SIDE_PANEL_WIDTH_DP;
++    }
++
++    /**
++     * ExtensiveChrome: minimum width (in dp) reserved for {@code WebContents} in a window of
++     * {@code windowWidthDp}. Zero for compact windows so the side panel can take the full width.
++     */
++    static int getMinWebContentsWidthDp(int windowWidthDp) {
++        return isCompactWindow(windowWidthDp) ? 0 : MIN_WEB_CONTENTS_WIDTH_DP;
++    }
++
+     /**

@@ -1,0 +1,4 @@
+# Applied in order by scripts/apply_patches.sh (git am).
+# Lines starting with '#' are ignored.
+0001-Enable-the-Android-side-panel-by-default.patch
+0002-Show-the-side-panel-as-a-full-width-overlay-on-compa.patch

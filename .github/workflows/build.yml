@@ -1,0 +1,72 @@
+# Full Chromium build. Needs a SELF-HOSTED runner: GitHub-hosted runners have
+# ~14 GB disk and a 6 h limit; Chromium for Android needs ~150 GB and
+# 2-10 h depending on cores. Label your runner "chromium-builder".
+#
+# Secrets: EC_KEYSTORE_B64 (base64 .jks), EC_KEY_ALIAS, EC_KEY_PASS
+#          optional EC_ARGS_LOCAL (contents of config/args.local.gn: API keys)
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths: [config/**, patches/**, scripts/**]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chromium-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, linux, x64, chromium-builder]
+    timeout-minutes: 1440
+    env:
+      # Keep the 100+ GB checkout outside the workspace so it survives runs.
+      EC_WORK_DIR: /srv/extensivechrome/chromium
+      EC_DEPOT_TOOLS: /srv/extensivechrome/depot_tools
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap (first run only)
+        run: |
+          [ -d "$EC_WORK_DIR/src/.git" ] || scripts/bootstrap.sh
+
+      - name: Sync to pinned Chromium
+        run: scripts/sync.sh
+
+      - name: Apply patches
+        run: scripts/apply_patches.sh
+
+      - name: Local args (API keys)
+        env:
+          EC_ARGS_LOCAL: ${{ secrets.EC_ARGS_LOCAL }}
+        run: |
+          if [ -n "$EC_ARGS_LOCAL" ]; then printf '%s\n' "$EC_ARGS_LOCAL" > config/args.local.gn; fi
+
+      - name: Build
+        run: scripts/build.sh release
+
+      - name: Sign
+        env:
+          EC_KEYSTORE_B64: ${{ secrets.EC_KEYSTORE_B64 }}
+          EC_KEY_ALIAS: ${{ secrets.EC_KEY_ALIAS }}
+          EC_KEY_PASS: ${{ secrets.EC_KEY_PASS }}
+        run: |
+          umask 077
+          KS="$RUNNER_TEMP/release.jks"
+          echo "$EC_KEYSTORE_B64" | base64 -d > "$KS"
+          EC_KEYSTORE="$KS" scripts/sign.sh
+          rm -f "$KS" config/args.local.gn
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(cat config/chromium_version)
+          TAG="v$VER-$(git rev-parse --short HEAD)"
+          gh release create "$TAG" dist/ExtensiveChrome-$VER-arm64.apk dist/ExtensiveChrome-$VER-arm64.apk.sha256 \
+            --title "ExtensiveChrome $VER" \
+            --notes "Based on Chromium $VER (Chrome stable). Patches: $(grep -cv '^#' patches/series)."
