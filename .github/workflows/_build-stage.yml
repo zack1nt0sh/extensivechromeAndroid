@@ -41,21 +41,11 @@ jobs:
       - name: Record start time
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
-      # Removes preinstalled SDKs and merges free space on / and /mnt into the
-      # workspace (Chromium needs ~70 GB); adds swap for the LTO link.
-      - name: Maximize build space
-        uses: easimon/maximize-build-space@v10
-        with:
-          root-reserve-mb: 20480      # room for the cache archive in $RUNNER_TEMP
-          temp-reserve-mb: 1024
-          swap-size-mb: 16384
-          remove-dotnet: "true"
-          remove-android: "true"
-          remove-haskell: "true"
-          remove-codeql: "true"
-          remove-docker-images: "true"
-
       - uses: actions/checkout@v4
+
+      # Deletes preinstalled SDKs we don't use (~40 GB) and adds swap.
+      - name: Free disk space
+        run: scripts/ci/maximize_disk.sh
 
       - name: Runner resources
         run: scripts/ci/free_disk.sh

@@ -41,3 +41,4 @@ else
 fi
 echo "done=$done" >> "${GITHUB_OUTPUT:-/dev/null}"
 du -sh "$OUT_DIR" || true
+df -h / /mnt 2>/dev/null || true
