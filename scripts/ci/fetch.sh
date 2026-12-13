@@ -17,7 +17,6 @@ solutions = [{
   "custom_vars": {"checkout_pgo_profiles": True},
 }]
 target_os = ["android"]
-target_os_only = True
 GCLIENT
 
 cd "$WORK_DIR" || exit 1
