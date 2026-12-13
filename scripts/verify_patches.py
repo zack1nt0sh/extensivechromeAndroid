@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -42,17 +43,21 @@ def touched(patch: pathlib.Path):
 def fetch(ref, path, dest: pathlib.Path):
     last = None
     for tmpl in MIRRORS:
-        try:
-            with urllib.request.urlopen(tmpl.format(ref=ref, path=path),
-                                        timeout=60) as r:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(r.read())
-                return True
-        except urllib.error.HTTPError as e:
-            last = e
-            if e.code == 404:
-                continue
-            raise
+        for attempt in range(6):
+            try:
+                with urllib.request.urlopen(tmpl.format(ref=ref, path=path),
+                                            timeout=60) as r:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(r.read())
+                    return True
+            except urllib.error.HTTPError as e:
+                last = e
+                if e.code == 404:
+                    break
+                if e.code in (429, 500, 502, 503, 504) and attempt < 5:
+                    time.sleep(5 * 2 ** attempt)  # 5s .. 80s
+                    continue
+                raise
     print(f"  ! {path} not found at {ref} ({last})")
     return False
 

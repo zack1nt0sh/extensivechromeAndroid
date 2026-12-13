@@ -1,0 +1,132 @@
+# One stage of the GitHub-hosted Chromium build (called by build.yml).
+# A stage: maximize disk -> fetch & patch Chromium -> restore out/ from the
+# previous stage -> compile until the time budget runs out -> save out/
+# (or, if the APK is finished, sign + publish it).
+name: build-stage
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        type: number
+        required: true
+      runner:
+        type: string
+        default: ubuntu-latest
+    outputs:
+      done:
+        value: ${{ jobs.stage.outputs.done }}
+    secrets:
+      EC_KEYSTORE_B64: { required: false }
+      EC_KEY_ALIAS: { required: false }
+      EC_KEY_PASS: { required: false }
+      EC_ARGS_LOCAL: { required: false }
+
+permissions:
+  contents: write
+
+env:
+  JOB_MINUTES: 355
+  SAVE_MARGIN_MINUTES: 40
+  EC_OUT: Release
+
+jobs:
+  stage:
+    name: stage ${{ inputs.stage }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - name: Record start time
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      # Removes preinstalled SDKs and merges free space on / and /mnt into the
+      # workspace (Chromium needs ~70 GB); adds swap for the LTO link.
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@v10
+        with:
+          root-reserve-mb: 20480      # room for the cache archive in $RUNNER_TEMP
+          temp-reserve-mb: 1024
+          swap-size-mb: 16384
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+          remove-docker-images: "true"
+
+      - uses: actions/checkout@v4
+
+      - name: Runner resources
+        run: scripts/ci/free_disk.sh
+
+      - name: Fetch Chromium, apply patches
+        run: scripts/ci/fetch.sh
+
+      - name: Previous stage number
+        id: prev
+        run: echo "n=$(( ${{ inputs.stage }} - 1 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Restore build progress from previous stage
+        if: inputs.stage > 1
+        uses: actions/cache/restore@v4
+        with:
+          path: chromium/src/out/Release
+          key: ec-out-${{ github.run_id }}-s${{ steps.prev.outputs.n }}
+          fail-on-cache-miss: true
+
+      - name: Local args (API keys)
+        env:
+          EC_ARGS_LOCAL: ${{ secrets.EC_ARGS_LOCAL }}
+        run: |
+          if [ -n "$EC_ARGS_LOCAL" ]; then printf '%s\n' "$EC_ARGS_LOCAL" > config/args.local.gn; fi
+
+      - name: Compile
+        id: build
+        run: scripts/ci/build_stage.sh
+
+      - name: Save build progress
+        if: steps.build.outputs.done == 'false'
+        uses: actions/cache/save@v4
+        with:
+          path: chromium/src/out/Release
+          key: ec-out-${{ github.run_id }}-s${{ inputs.stage }}
+
+      - name: Sign
+        id: pkg
+        if: steps.build.outputs.done == 'true'
+        env:
+          EC_KEYSTORE_B64: ${{ secrets.EC_KEYSTORE_B64 }}
+          EC_KEY_ALIAS: ${{ secrets.EC_KEY_ALIAS }}
+          EC_KEY_PASS: ${{ secrets.EC_KEY_PASS }}
+        run: scripts/ci/package.sh
+
+      - name: Upload APK (workflow artifact)
+        if: steps.build.outputs.done == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExtensiveChrome-apk
+          path: dist/*
+          retention-days: 7
+          compression-level: 0
+
+      - name: Publish GitHub Release
+        if: steps.build.outputs.done == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING: ${{ steps.pkg.outputs.signing }}
+        run: |
+          VER=$(cat config/chromium_version)
+          TAG="v$VER-r${{ github.run_number }}"
+          {
+            echo "Chromium $VER (= Chrome stable for Android) + $(grep -cv '^#' patches/series) patches. arm64."
+            if [ "$SIGNING" = debug ]; then
+              echo
+              echo "⚠️ Signed with Chromium's public debug key (no EC_KEYSTORE_B64 secret)."
+              echo "OK for testing; set a release key before daily use (see README)."
+            fi
+          } > notes.md
+          gh release create "$TAG" dist/*.apk dist/*.sha256 \
+            --target "$GITHUB_SHA" \
+            --title "ExtensiveChrome $VER (build ${{ github.run_number }})" \
+            --notes-file notes.md

@@ -27,7 +27,7 @@ config/chromium_version   ビルドするChromiumのバージョン（= Chrome�
 config/args.gn            リリース用GN引数（is_desktop_android, 公式ビルド設定, 独自パッケージ名）
 patches/                  Chromiumへのパッチ（git am形式）と適用順 series
 scripts/                  取得・同期・パッチ適用・ビルド・署名・更新の各スクリプト
-.github/workflows/        新版検知(upstream-watch) / 軽量チェック(checks) / フルビルド(build)
+.github/workflows/        GitHub上ビルド(build) / 新版検知(upstream-watch) / 軽量チェック(checks)
 test-extension/sidechat/  サイドチャット拡張と同じAPIを叩く動作確認用拡張機能
 docs/                     設計・更新手順・セキュリティ・テスト手順
 ```
@@ -41,33 +41,51 @@ docs/                     設計・更新手順・セキュリティ・テスト
 
 どちらも Chromium **160.0.8195.35（現行Chrome安定版）と上流main** の両方にクリーンに当たることを `scripts/verify_patches.py` で確認済みです。
 
-## ビルド方法
+## APKのダウンロード（GitHub Actionsでビルド）
 
-必要環境: Ubuntu 22.04/24.04 x86_64、空きディスク **150GB以上**、メモリ32GB以上推奨（16GBでも可だが遅い）。初回は取得に数時間、ビルドは8コアで約4〜6時間。
+ビルドはGitHub上で完結します。
+
+1. GitHubのリポジトリで **Actions → build → Run workflow** を押す（`config/chromium_version` や `patches/` を更新してデフォルトブランチにpushしても自動で始まります）。
+2. 完了すると **Releases** に `ExtensiveChrome-<version>-arm64.apk` が公開されます。Androidで開いてインストールしてください（「提供元不明のアプリ」の許可が必要）。
+   実行中のビルドの成果物は、各実行ページの Artifacts からも取れます（7日間）。
+
+### 所要時間と仕組み
+
+Chromiumのビルドは、GitHub標準ランナーの1ジョブ上限（6時間）に収まりません。そこで **最大12段のジョブをつなぎ**、各段で約4〜5時間コンパイル → 途中結果をActionsキャッシュに保存 → 次の段が続きから再開、という方式にしています。APKが完成した段で公開し、残りの段はスキップします。
+
+| リポジトリ | 標準ランナー | 目安 |
+|---|---|---|
+| **Public** | 4コア / 16GB、Actions無料・無制限 | 約3〜5段（半日〜1日） |
+| **Private** | 2コア / 7GB、無料枠は月2,000分（Freeプラン） | 約6〜10段。**1回のビルドで無料枠をほぼ使い切るか超過** |
+
+速くしたい場合は、リポジトリ変数 `EC_RUNNER` に大きいランナー（例: `ubuntu-latest-16-cores`、有料）を設定すると1〜2段で終わります。
+
+### 署名鍵（推奨）
+
+Secretが未設定の場合、APKはChromium公開のデバッグ鍵で署名されます（動作確認用）。日常利用の前に自分の鍵を作り、Secretに登録してください。鍵を変えると上書き更新できなくなるので、最初に一度だけ行うのがおすすめです。
+
+```bash
+keytool -genkeypair -v -keystore release.jks -alias release -keyalg RSA -keysize 4096 -validity 10000
+```
+
+```bash
+base64 -w0 release.jks
+```
+
+Settings → Secrets and variables → Actions に次を登録:
+`EC_KEYSTORE_B64`（上のbase64出力）、`EC_KEY_ALIAS`（`release`）、`EC_KEY_PASS`（鍵のパスワード）。
+
+### 手元のマシンでビルドする場合
+
+Ubuntu 22.04/24.04 x86_64、空きディスク150GB以上、メモリ32GB推奨。
 
 ```bash
 scripts/bootstrap.sh
 ```
 
 ```bash
-scripts/sync.sh
+scripts/sync.sh && scripts/apply_patches.sh && scripts/build.sh release
 ```
-
-```bash
-scripts/apply_patches.sh
-```
-
-```bash
-scripts/build.sh release
-```
-
-```bash
-EC_KEYSTORE=keystore/release.jks EC_KEY_ALIAS=release scripts/sign.sh
-```
-
-成果物は `dist/ExtensiveChrome-<version>-arm64.apk`。Google Chromeとは別パッケージ名（`io.github.extensivechrome.browser`）なので並行インストールできます。
-
-自動化する場合は、ビルド用マシンをラベル `chromium-builder` のセルフホストランナーとして登録してください（GitHubのホスト型ランナーはディスク・時間が足りません）。
 
 ## 拡張機能の入れ方
 
@@ -78,7 +96,7 @@ EC_KEYSTORE=keystore/release.jks EC_KEY_ALIAS=release scripts/sign.sh
 ## 現状と残課題（正直なステータス）
 
 - ✅ パッチは実際のChromium 160ソースに対して作成し、160と上流mainへの適用を自動検証済み。
-- ⚠️ **フルビルドと実機テストはまだ行っていません**（このリポジトリを作成した環境はディスク60GB・4コアで、Chromiumのビルドに足りないため）。最初のビルド後に [docs/TESTING.md](docs/TESTING.md) のチェックリストで確認してください。
+- ⚠️ **GitHub Actionsでのフルビルドはまだ一度も実行されていません。** 最初の実行で問題が出たら、失敗した段のログを確認してください。完成後は [docs/TESTING.md](docs/TESTING.md) のチェックリストで実機確認してください。
 - ⚠️ 一部の拡張機能は `chrome.runtime.getPlatformInfo()` が `android` を返すと動作を拒否する可能性があります。必要なら対応パッチを追加します。
 - ⚠️ Safe Browsing・同期はGoogle APIキーが必要です（[docs/SECURITY.md](docs/SECURITY.md)）。
 - ⚠️ 上流の「デスクトップAndroid」は開発中の機能です。Chrome安定版に追従するたびに挙動が改善・変化します。

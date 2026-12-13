@@ -8,7 +8,7 @@ upstream-watch (6時間ごと, GitHubホスト型ランナー)
   2. 新しければ verify_patches.py でパッチ適用可否を確認（必要なファイルだけ取得、数秒）
   3a. 全パッチOK  -> config/chromium_version を更新するPRを自動作成
   3b. 失敗        -> 「Patches need rebase for <ver>」Issueを自動作成
-PRをマージ -> build ワークフロー（セルフホスト）がビルド・署名・GitHub Release公開
+PRをマージ -> build ワークフロー（GitHub標準ランナー、多段）がビルド・署名・GitHub Release公開
 ```
 
 Chrome安定版は通常1〜2週間ごと（緊急のセキュリティ修正はそれ以上の頻度）で更新されます。PRをマージするだけで追従できます。

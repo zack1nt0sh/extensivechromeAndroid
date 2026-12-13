@@ -1,0 +1,12 @@
+# Appended to config/args.gn for GitHub-hosted CI builds (scripts/ci/build_stage.sh).
+# Only size/time trade-offs here; nothing that weakens security.
+
+# Plain ninja: the multi-stage build resumes by mtime, which ninja handles
+# predictably (see scripts/ci/build_stage.sh).
+use_siso = false
+
+# No debug symbols: keeps out/ small enough for the Actions cache (10 GB) and
+# speeds up linking. Crash stacks are unsymbolized; security is unaffected.
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0

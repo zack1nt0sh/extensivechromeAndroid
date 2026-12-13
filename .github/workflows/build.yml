@@ -1,72 +1,148 @@
-# Full Chromium build. Needs a SELF-HOSTED runner: GitHub-hosted runners have
-# ~14 GB disk and a 6 h limit; Chromium for Android needs ~150 GB and
-# 2-10 h depending on cores. Label your runner "chromium-builder".
+# Build the APK on standard GitHub-hosted runners and publish it as a
+# GitHub Release (download it from the Releases page).
 #
-# Secrets: EC_KEYSTORE_B64 (base64 .jks), EC_KEY_ALIAS, EC_KEY_PASS
-#          optional EC_ARGS_LOCAL (contents of config/args.local.gn: API keys)
+# A Chromium build takes far longer than one hosted job may run (6 h), so it
+# is split into up to 12 chained stages. Each stage compiles for ~4-5 h,
+# stores out/ in the Actions cache, and the next stage resumes from there.
+# Stages after the one that finishes are skipped.
+#
+# Runner: repository variable EC_RUNNER (default ubuntu-latest). A larger
+# runner (e.g. 16+ cores) finishes in 1-2 stages.
 name: build
 
 on:
-  push:
-    branches: [main]
-    paths: [config/**, patches/**, scripts/**]
   workflow_dispatch:
+  push:
+    paths:
+      - config/chromium_version
+      - config/args*.gn
+      - patches/**
 
 permissions:
   contents: write
 
 concurrency:
-  group: chromium-build
+  group: build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: [self-hosted, linux, x64, chromium-builder]
-    timeout-minutes: 1440
-    env:
-      # Keep the 100+ GB checkout outside the workspace so it survives runs.
-      EC_WORK_DIR: /srv/extensivechrome/chromium
-      EC_DEPOT_TOOLS: /srv/extensivechrome/depot_tools
+
+  s1:
+    if: github.event_name == 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 1
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s2:
+    needs: s1
+    if: needs.s1.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 2
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s3:
+    needs: s2
+    if: needs.s2.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 3
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s4:
+    needs: s3
+    if: needs.s3.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 4
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s5:
+    needs: s4
+    if: needs.s4.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 5
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s6:
+    needs: s5
+    if: needs.s5.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 6
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s7:
+    needs: s6
+    if: needs.s6.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 7
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s8:
+    needs: s7
+    if: needs.s7.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 8
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s9:
+    needs: s8
+    if: needs.s8.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 9
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s10:
+    needs: s9
+    if: needs.s9.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 10
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s11:
+    needs: s10
+    if: needs.s10.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 11
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  s12:
+    needs: s11
+    if: needs.s11.outputs.done == 'false'
+    uses: ./.github/workflows/_build-stage.yml
+    with:
+      stage: 12
+      runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
+
+  result:
+    needs: [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12]
+    if: always()
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Bootstrap (first run only)
-        run: |
-          [ -d "$EC_WORK_DIR/src/.git" ] || scripts/bootstrap.sh
-
-      - name: Sync to pinned Chromium
-        run: scripts/sync.sh
-
-      - name: Apply patches
-        run: scripts/apply_patches.sh
-
-      - name: Local args (API keys)
+      - name: Check that a stage finished the APK
         env:
-          EC_ARGS_LOCAL: ${{ secrets.EC_ARGS_LOCAL }}
+          DONE: ${{ join(needs.*.outputs.done, ',') }}
+          RESULTS: ${{ join(needs.*.result, ',') }}
         run: |
-          if [ -n "$EC_ARGS_LOCAL" ]; then printf '%s\n' "$EC_ARGS_LOCAL" > config/args.local.gn; fi
-
-      - name: Build
-        run: scripts/build.sh release
-
-      - name: Sign
-        env:
-          EC_KEYSTORE_B64: ${{ secrets.EC_KEYSTORE_B64 }}
-          EC_KEY_ALIAS: ${{ secrets.EC_KEY_ALIAS }}
-          EC_KEY_PASS: ${{ secrets.EC_KEY_PASS }}
-        run: |
-          umask 077
-          KS="$RUNNER_TEMP/release.jks"
-          echo "$EC_KEYSTORE_B64" | base64 -d > "$KS"
-          EC_KEYSTORE="$KS" scripts/sign.sh
-          rm -f "$KS" config/args.local.gn
-
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VER=$(cat config/chromium_version)
-          TAG="v$VER-$(git rev-parse --short HEAD)"
-          gh release create "$TAG" dist/ExtensiveChrome-$VER-arm64.apk dist/ExtensiveChrome-$VER-arm64.apk.sha256 \
-            --title "ExtensiveChrome $VER" \
-            --notes "Based on Chromium $VER (Chrome stable). Patches: $(grep -cv '^#' patches/series)."
+          echo "done=$DONE results=$RESULTS"
+          case ",$DONE," in *,true,*) echo "APK published: see Releases";; *) echo "::error::Build did not finish"; exit 1;; esac

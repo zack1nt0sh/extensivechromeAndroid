@@ -5,7 +5,10 @@
 source "$(dirname "$0")/common.sh"
 cd "$SRC_DIR" || exit 1
 
-git checkout -q -B "$PATCH_BRANCH" "refs/tags/$CHROMIUM_VERSION"
+# Base = the version tag; in shallow CI checkouts (gclient --no-history) the
+# tag ref may not exist locally, but HEAD is already that commit.
+BASE="$(git rev-parse -q --verify "refs/tags/$CHROMIUM_VERSION^{commit}" || git rev-parse HEAD)"
+git checkout -q -B "$PATCH_BRANCH" "$BASE"
 while read -r p; do
   log "Applying $p"
   if ! git -c user.name=ExtensiveChrome -c user.email=noreply@example.invalid \
