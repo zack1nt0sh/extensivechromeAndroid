@@ -22,3 +22,4 @@ button:disabled { opacity: .5; }
 .msg.info { font-size: 13px; opacity: .8; }
 form { padding: 8px 10px; border-top: 1px solid var(--bg2); }
 textarea { width: 100%; font: inherit; padding: 6px; border-radius: 8px; border: 1px solid var(--bg2); background: transparent; color: inherit; resize: vertical; margin-bottom: 6px; }
+.note.warn { color: #b06000; opacity: 1; }

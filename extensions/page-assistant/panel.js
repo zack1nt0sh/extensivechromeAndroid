@@ -206,7 +206,7 @@ async function init() {
   });
 
   readPage().catch((e) => addMessage('info', e.message || String(e)));
-  if (!apiKey) addMessage('info', 'Gemini の APIキー（無料）を ⚙ から設定すると、ここでページについて質問できます。キーがなくても「Geminiウェブで開く」で使えます。');
+  if (!apiKey) addMessage('info', 'Gemini の APIキー（無料）を ⚙ から設定すると、ここでページについて質問できます。キーがなくても「Geminiウェブで開く」で使えます。\n※ 個人情報や患者情報などが表示されたページでは使わないでください（送信内容はGoogleに送られます）。');
 
   // Requests from the context menu.
   const session = chrome.storage.session;

@@ -70,6 +70,9 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
     func makeConfiguration() -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.webExtensionController = controller
+        // Same UA suffix as Safari: some sign-in pages (e.g. Google) refuse
+        // web views whose user agent lacks it.
+        configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         return configuration
     }
 
@@ -195,10 +198,16 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
 
     /// Asks the user before an extension is added, listing what it can access.
     private func confirmInstall(id: String, at dir: URL) async -> Bool {
-        if AutoTest.isEnabled { return true }
         let info = ExtensionInstaller.permissionSummary(extensionAt: dir)
+        return await confirm(title: "「\(info.name)」を追加しますか？", summary: info.summary)
+    }
+
+    /// Yes/no question to the user (auto-accepted only in the simulator autotest).
+    func confirm(title: String, summary: String) async -> Bool {
+        if AutoTest.isEnabled { return true }
+        if pendingInstall != nil { resolvePendingInstall(false) }
         return await withCheckedContinuation { continuation in
-            pendingInstall = PendingInstall(id: id, name: info.name, summary: info.summary, continuation: continuation)
+            pendingInstall = PendingInstall(id: UUID().uuidString, name: title, summary: summary, continuation: continuation)
         }
     }
 
@@ -328,7 +337,13 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
                                 in tab: (any WKWebExtensionTab)?,
                                 for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<WKWebExtension.Permission>, Date?) -> Void) {
-        completionHandler(permissions, nil)
+        let requested = permissions
+        let name = extensionFor(extensionContext)?.name ?? "拡張機能"
+        let list = requested.map { "\($0)" }.sorted().prefix(8).joined(separator: "\n")
+        Task {
+            let ok = await self.confirm(title: "「\(name)」が追加の許可を求めています", summary: list)
+            completionHandler(ok ? requested : [], nil)
+        }
     }
 
     func webExtensionController(_ controller: WKWebExtensionController,
@@ -336,7 +351,13 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
                                 in tab: (any WKWebExtensionTab)?,
                                 for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<WKWebExtension.MatchPattern>, Date?) -> Void) {
-        completionHandler(matchPatterns, nil)
+        let requested = matchPatterns
+        let name = extensionFor(extensionContext)?.name ?? "拡張機能"
+        let list = requested.map { "\($0)" }.sorted().prefix(8).joined(separator: "\n")
+        Task {
+            let ok = await self.confirm(title: "「\(name)」が追加の許可を求めています", summary: list)
+            completionHandler(ok ? requested : [], nil)
+        }
     }
 
     func webExtensionController(_ controller: WKWebExtensionController,
@@ -344,7 +365,13 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
                                 in tab: (any WKWebExtensionTab)?,
                                 for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<URL>, Date?) -> Void) {
-        completionHandler(urls, nil)
+        let requested = urls
+        let name = extensionFor(extensionContext)?.name ?? "拡張機能"
+        let list = requested.map { "\($0)" }.sorted().prefix(8).joined(separator: "\n")
+        Task {
+            let ok = await self.confirm(title: "「\(name)」が追加の許可を求めています", summary: list)
+            completionHandler(ok ? requested : [], nil)
+        }
     }
 
     /// Messages from the chrome.sidePanel shim (runtime.sendNativeMessage).

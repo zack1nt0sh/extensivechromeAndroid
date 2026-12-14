@@ -54,9 +54,9 @@ struct ContentView: View {
                       allowedContentTypes: [.zip, UTType(filenameExtension: "crx") ?? .data, .data]) { result in
             if case .success(let url) = result { Task { await model.install(fromFile: url) } }
         }
-        .alert("「\(model.pendingInstall?.name ?? "")」を追加しますか？",
+        .alert(model.pendingInstall?.name ?? "",
                isPresented: Binding(get: { model.pendingInstall != nil }, set: { _ in })) {
-            Button("拡張機能を追加") { model.resolvePendingInstall(true) }
+            Button("許可する") { model.resolvePendingInstall(true) }
             Button("キャンセル", role: .cancel) { model.resolvePendingInstall(false) }
         } message: {
             Text(model.pendingInstall?.summary ?? "")
