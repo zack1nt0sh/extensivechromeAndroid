@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIアシスタント</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header>
+  <div id="page" class="page"><span id="page-title">ページ未取得</span></div>
+  <button id="settings-btn" class="icon" title="設定" aria-label="設定">⚙</button>
+</header>
+
+<section id="settings" hidden>
+  <h2>Gemini の設定</h2>
+  <p class="note">
+    Google AI Studio で<strong>無料のAPIキー</strong>を取得して貼り付けてください。
+    課金を有効にしない限り料金はかかりません（無料枠には回数制限があります）。
+    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">APIキーを取得</a>
+  </p>
+  <label>APIキー <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..."></label>
+  <label>モデル <input id="model" type="text" spellcheck="false" placeholder="gemini-flash-latest"></label>
+  <div class="row">
+    <button id="save-settings" class="primary">保存</button>
+    <button id="close-settings">閉じる</button>
+  </div>
+  <p class="note">キーはこの端末のブラウザ内にだけ保存されます。質問したときだけ、ページの内容と質問がGoogle（Gemini API）に送られます。</p>
+</section>
+
+<section id="quick" class="row wrap">
+  <button data-prompt="このページの内容を日本語で簡潔に要約してください。重要なポイントを箇条書きで。">要約</button>
+  <button data-prompt="このページの重要なポイントを3つ挙げて、それぞれ一文で説明してください。">要点3つ</button>
+  <button data-prompt="このページを読んだ人が次に知りたくなりそうな質問を5つ挙げてください。">関連する質問</button>
+  <button id="selection-btn">選択範囲を説明</button>
+  <button id="gemini-web">Geminiウェブで開く</button>
+</section>
+
+<main id="log" aria-live="polite"></main>
+
+<form id="form">
+  <textarea id="input" rows="2" placeholder="このページについて質問（Enterで送信、Shift+Enterで改行）"></textarea>
+  <div class="row">
+    <button type="submit" class="primary" id="send">送信</button>
+    <button type="button" id="reset">新しい会話</button>
+  </div>
+</form>
+<script src="panel.js"></script>
+</body>
+</html>

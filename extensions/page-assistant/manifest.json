@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "ページAIアシスタント (Gemini)",
+  "short_name": "AIアシスタント",
+  "version": "0.1.0",
+  "description": "表示中のページをGeminiが読んで、要約・質問への回答をサイドパネルで行います（ExtensiveChrome内蔵）。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoUYAMq0gPzQRzimbDeWBfVAtSUXnO2q81h547AblIeGUjFgnFQas3rhpnT5ZpAb9MzVRxHJYaNCLWsZpUBaWq8U0m/T/5ZLiZuN/itsvbVbfHB/srAGy4cPER1vFh/JVLGC+4oAlwWxxW4D6dS7Tuv+0Bxrp80XyuGSIKHdzk5YmcJHdylTLS8kBZO9O5srJdb8VNFFkQEw/+0qjP2TyyG41i1/V30FGmHhNfxWG6YYnxTJUABskA98KGpaX+LV0Bim4wDPc1Ha4BRcf60a8vsYBSLbmeuwuUK476seMTWhOMrMowXsmc/uQ1XsPf4gdDJHbtBlMpeQL0BnSmCiBPwIDAQAB",
+  "permissions": ["sidePanel", "tabs", "activeTab", "scripting", "storage", "contextMenus"],
+  "host_permissions": ["<all_urls>"],
+  "action": { "default_title": "AIアシスタント（このページについて質問）" },
+  "side_panel": { "default_path": "panel.html" },
+  "background": { "service_worker": "background.js" },
+  "icons": { "128": "icon128.png" }
+}
