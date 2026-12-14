@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ExtensiveChrome <noreply@example.invalid>
+Date: Mon, 14 Dec 2026 04:00:37 +0000
+Subject: [PATCH] Only block modal dialog taps when the touched point is
+ obscured
+
+Dialogs with FILTER_TOUCH_FOR_SECURITY (e.g. the extension install
+dialog) dropped every touch carrying FLAG_WINDOW_IS_PARTIALLY_OBSCURED.
+Android sets that flag whenever any other window overlaps the browser
+window anywhere: the taskbar on tablets, multi-window / pop-up view,
+chat bubbles, screen filters. On such devices neither "Add extension"
+nor "Cancel" reacted and no message was shown.
+
+Block only FLAG_WINDOW_IS_OBSCURED, i.e. when another window covers the
+point being touched. This is the standard Android tap-jacking protection
+(View#setFilterTouchesWhenObscured, which stays enabled) and still stops
+an overlay from tricking the user into tapping a dialog button.
+---
+ .../browser_ui/modaldialog/ModalDialogView.java           | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java
+index 8af19b4..f7343dc 100644
+--- a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java
++++ b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java
+@@ -535,4 +535,10 @@ public class ModalDialogView extends BoundedLinearLayout implements View.OnClick
+                 (View v, MotionEvent ev) -> {
++                    // ExtensiveChrome: block only when another window covers the touched
++                    // point (FLAG_WINDOW_IS_OBSCURED), which is what tap-jacking needs.
++                    // FLAG_WINDOW_IS_PARTIALLY_OBSCURED is also set when *any* window overlaps
++                    // the browser anywhere (tablet taskbar, multi-window / pop-up view,
++                    // chat bubbles, screen filters), which silently disabled every button of
++                    // e.g. the extension install dialog on those devices.
+                     boolean shouldBlockTouchEvent =
+-                            (ev.getFlags() & MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0;
++                            (ev.getFlags() & MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0;
+                     if (shouldBlockTouchEvent
