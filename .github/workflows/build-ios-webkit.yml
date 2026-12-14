@@ -1,0 +1,83 @@
+# WebKit-based iPad prototype (ios-webkit/): compile on a free GitHub-hosted
+# macOS runner, produce an unsigned .ipa (sign/sideload it with your own Apple
+# ID, e.g. Sideloadly or Xcode) and a Simulator build, publish as pre-release.
+name: build-ios-webkit
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ios-webkit/**
+      - .github/workflows/build-ios-webkit.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ios-webkit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ios-webkit
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          brew install xcodegen
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build for iPad Simulator (compile check)
+        run: |
+          set -o pipefail
+          xcodebuild -project ExtensiveBrowser.xcodeproj -scheme ExtensiveBrowser \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tail -n 200
+
+      - name: Build for iPad (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project ExtensiveBrowser.xcodeproj -scheme ExtensiveBrowser \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -n 100
+
+      - name: Package
+        id: pkg
+        run: |
+          VER=$(grep -m1 'MARKETING_VERSION' project.yml | tr -dc '0-9.')
+          mkdir -p dist Payload
+          cp -R build/device/Build/Products/Release-iphoneos/ExtensiveBrowser.app Payload/
+          zip -qry "dist/ExtensiveBrowser-$VER-unsigned.ipa" Payload
+          (cd build/sim/Build/Products/Release-iphonesimulator && zip -qry "../../../../../dist/ExtensiveBrowser-$VER-simulator.zip" ExtensiveBrowser.app)
+          (cd dist && shasum -a 256 ./* > SHA256SUMS.txt)
+          ls -la dist
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ExtensiveBrowser-ios
+          path: ios-webkit/dist/*
+          retention-days: 7
+
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.pkg.outputs.version }}
+        run: |
+          TAG="webkit-v$VER-r${{ github.run_number }}"
+          cat > notes.md <<NOTES
+          WebKit-based iPad browser prototype with Chrome extension support (WKWebExtension, iPadOS 18.4+).
+
+          - ExtensiveBrowser-$VER-unsigned.ipa: sign it with your own Apple ID and install (e.g. Sideloadly; a free Apple ID needs re-installing every 7 days).
+          - ExtensiveBrowser-$VER-simulator.zip: for the iPad Simulator on a Mac (xcrun simctl install booted ExtensiveBrowser.app).
+          NOTES
+          gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" \
+            --title "iPad WebKit prototype $VER (build ${{ github.run_number }})" --notes-file notes.md
