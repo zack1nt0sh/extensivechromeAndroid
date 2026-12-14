@@ -101,6 +101,10 @@ scripts/sync.sh && scripts/apply_patches.sh && scripts/build.sh release
 - Chrome拡張機能には対応していません（上流のiOS版Blinkに拡張機能の実装がないため）。
 - 成果物はReleasesのプレリリース（`ios-sim-v...`）に出ます。Xcodeの入ったMacで `xcrun simctl install booted content_shell.app` を実行して試せます。
 
+## iPad版（WebKit試作・実機で動く版）
+
+`ios-webkit/` は Safari と同じ WebKit エンジンで Chrome 拡張機能（サイドパネル含む）を動かす iPad 用ブラウザの試作です。iPadOS 18.4 以降、無料の Apple ID で実機に入れられます。協力者向けの手順は [docs/IPAD_TESTING.md](docs/IPAD_TESTING.md)。
+
 ## 拡張機能の入れ方
 
 - **Chrome ウェブストア**: `chromewebstore.google.com` を開き「Chromeに追加」。
