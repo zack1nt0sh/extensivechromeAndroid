@@ -125,12 +125,24 @@ enum ExtensionInstaller {
         onOpened: listeners(),
         onClosed: listeners(),
       };
+      const define = (ns, name, value) => {
+        if (!ns || ns[name] || !value) return;
+        try { ns[name] = value; } catch (e) {}
+        if (!ns[name]) { try { Object.defineProperty(ns, name, { value, configurable: true }); } catch (e) {} }
+      };
       for (const ns of [globalThis.chrome, globalThis.browser]) {
-        if (!ns || ns.sidePanel) continue;
-        try { ns.sidePanel = sidePanel; } catch (e) {}
-        if (!ns.sidePanel) { try { Object.defineProperty(ns, 'sidePanel', { value: sidePanel, configurable: true }); } catch (e) {} }
+        define(ns, 'sidePanel', sidePanel);
+        // WebKit names Chrome's contextMenus API "menus".
+        define(ns, 'contextMenus', ns && ns.menus);
       }
       if (typeof globalThis.chrome === 'undefined') { try { globalThis.chrome = api; } catch (e) {} }
+      // Report where the shim runs and any uncaught errors to the app log.
+      const where = (typeof document === 'undefined') ? 'worker' : (location.pathname || 'page');
+      send({ type: 'log', message: 'shim loaded: ' + where + ' contextMenus=' + typeof (globalThis.chrome && globalThis.chrome.contextMenus) });
+      try {
+        globalThis.addEventListener('error', (e) => send({ type: 'log', message: where + ' error: ' + (e.message || e) + ' @' + (e.filename || '') + ':' + (e.lineno || '') }));
+        globalThis.addEventListener('unhandledrejection', (e) => send({ type: 'log', message: where + ' unhandled rejection: ' + (e.reason && (e.reason.stack || e.reason)) }));
+      } catch (e) {}
     })();
     """#
 }

@@ -115,8 +115,10 @@ enum AutoTest {
           out.executeScript = r.map(x => x.result);
         } catch (e) { out.executeScriptError = String(e); }
         try {
-          out.sendMessageToBackground = await withTimeout(chrome.runtime.sendMessage({ type: 'page' }), 6000);
+          const reply = await withTimeout(chrome.runtime.sendMessage({ type: 'page' }), 6000);
+          out.sendMessageToBackground = (reply === undefined) ? 'resolved with no reply (no listener?)' : reply;
         } catch (e) { out.sendMessageError = String(e); }
+        out.apis = { contextMenus: typeof chrome.contextMenus, menus: typeof chrome.menus, sidePanel: typeof chrome.sidePanel, scripting: typeof chrome.scripting };
         try { await withTimeout(chrome.storage.local.set({ probe: 1 }), 3000); out.storage = (await chrome.storage.local.get('probe')).probe; }
         catch (e) { out.storageError = String(e); }
         return out;

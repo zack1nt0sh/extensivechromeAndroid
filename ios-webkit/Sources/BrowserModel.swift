@@ -297,6 +297,10 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
                     showSidePanel(ext, path: path)
                 }
             }
+        case "log":
+            let text = "[\(ext.id.prefix(12))] \(body["message"] as? String ?? "")"
+            NSLog("EXTENSION: %@", text)
+            if AutoTest.isEnabled { AutoTest.log(text) }
         default:
             break
         }
