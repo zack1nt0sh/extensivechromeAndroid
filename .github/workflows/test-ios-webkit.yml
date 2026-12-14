@@ -1,0 +1,133 @@
+# Runs the WebKit iPad prototype in an iPad Simulator on a free GitHub-hosted
+# macOS runner: installs the probe extension (test-extension/sidechat) and a
+# real Chrome Web Store extension, opens their side panels, and records
+# screenshots + what the panels show (AutoTest.swift). Results go to the job
+# log and to the "webkit-sim-test" pre-release.
+name: test-ios-webkit
+
+on:
+  workflow_dispatch:
+    inputs:
+      store_ids:
+        description: Chrome Web Store extension IDs to test (space-separated)
+        default: hehggadaopoacecdllhhajmbjkdcmajg
+  push:
+    paths:
+      - ios-webkit/**
+      - test-extension/**
+      - .github/workflows/test-ios-webkit.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: test-ios-webkit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      BUNDLE_ID: io.github.extensivechrome.webkit
+      STORE_IDS: ${{ inputs.store_ids || 'hehggadaopoacecdllhhajmbjkdcmajg' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for Simulator
+        working-directory: ios-webkit
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project ExtensiveBrowser.xcodeproj -scheme ExtensiveBrowser \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tail -n 30
+
+      - name: Boot an iPad simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list -j devices available | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          best = None
+          for runtime, devices in data.items():
+              if "iOS" not in runtime: continue
+              ver = tuple(int(x) for x in runtime.split("iOS-")[-1].split("-"))
+              for d in devices:
+                  if d["name"].startswith("iPad") and ver >= (18, 4):
+                      key = (ver, "Pro" in d["name"] or "Air" in d["name"])
+                      if best is None or key > best[0]: best = (key, d["udid"], d["name"], runtime)
+          print(best[1]); print(best[2], best[3], file=sys.stderr)
+          ')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          # Landscape-ish wide window is not needed: iPads are "regular" width.
+
+      - name: Install app and test packages
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          xcrun simctl install "$UDID" ios-webkit/build/sim/Build/Products/Debug-iphonesimulator/ExtensiveBrowser.app
+          DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
+          mkdir -p "$DATA/Documents/autotest/packages"
+          (cd test-extension/sidechat && zip -qr "$DATA/Documents/autotest/packages/sidechat-probe.zip" .)
+          echo "DATA=$DATA" >> "$GITHUB_ENV"
+
+      - name: Run the app (autotest)
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p shots
+          ARGS=(-autotest)
+          for id in $STORE_IDS; do ARGS+=(-autotestStore "$id"); done
+          xcrun simctl launch "$UDID" "$BUNDLE_ID" "${ARGS[@]}"
+          seen=""
+          for _ in $(seq 1 150); do
+            for f in "$DATA"/Documents/autotest/phase-*.txt; do
+              [ -e "$f" ] || continue
+              name=$(basename "$f" .txt)
+              case " $seen " in *" $name "*) continue;; esac
+              sleep 1
+              xcrun simctl io "$UDID" screenshot "shots/$name.png" >/dev/null 2>&1 && echo "screenshot $name"
+              seen="$seen $name"
+            done
+            ls "$DATA"/Documents/autotest/phase-*-done.txt >/dev/null 2>&1 && break
+            sleep 2
+          done
+          xcrun simctl io "$UDID" screenshot shots/zz-final.png >/dev/null 2>&1 || true
+
+      - name: Results
+        if: always()
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          echo "::group::log.txt"; cat "$DATA/Documents/autotest/log.txt" 2>/dev/null || echo "(no log)"; echo "::endgroup::"
+          echo "===== result.json ====="
+          cat "$DATA/Documents/autotest/result.json" 2>/dev/null || echo "(no result.json)"
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact \
+            --predicate 'process == "ExtensiveBrowser" OR subsystem == "com.apple.WebKit"' > shots/app-log.txt 2>/dev/null || true
+          echo "===== app log (errors/warnings) ====="
+          grep -i -E 'AUTOTEST|error|fail|extension' shots/app-log.txt | tail -n 150 || true
+          cp "$DATA/Documents/autotest/result.json" shots/ 2>/dev/null || true
+          cp "$DATA/Documents/autotest/log.txt" shots/autotest-log.txt 2>/dev/null || true
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webkit-simulator-test
+          path: shots/*
+          retention-days: 7
+
+      - name: Publish screenshots (pre-release "webkit-sim-test")
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view webkit-sim-test >/dev/null 2>&1 || \
+            gh release create webkit-sim-test --prerelease --target "$GITHUB_SHA" \
+              --title "iPad Simulator test results (WebKit prototype)" \
+              --notes "Latest automated iPad Simulator run of the WebKit prototype (screenshots, result.json, logs)."
+          gh release upload webkit-sim-test shots/* --clobber
