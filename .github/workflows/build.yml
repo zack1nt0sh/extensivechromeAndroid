@@ -12,6 +12,11 @@ name: build
 
 on:
   workflow_dispatch:
+    inputs:
+      resume_key:
+        description: "Optional: exact cache key of an out/ (same Chromium version) to resume from"
+        type: string
+        default: ""
   push:
     paths:
       - config/chromium_version
@@ -33,6 +38,7 @@ jobs:
     with:
       stage: 1
       runner: ${{ vars.EC_RUNNER || 'ubuntu-latest' }}
+      resume_key: ${{ inputs.resume_key || '' }}
     secrets: inherit
 
   s2:

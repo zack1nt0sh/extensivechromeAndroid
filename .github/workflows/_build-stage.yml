@@ -13,6 +13,10 @@ on:
       runner:
         type: string
         default: ubuntu-latest
+      resume_key:
+        description: Stage 1 only - exact cache key of an out/ to resume from (same Chromium version!)
+        type: string
+        default: ""
     outputs:
       done:
         value: ${{ jobs.stage.outputs.done }}
@@ -53,17 +57,37 @@ jobs:
       - name: Fetch Chromium, apply patches
         run: scripts/ci/fetch.sh
 
-      - name: Previous stage number
-        id: prev
-        run: echo "n=$(( ${{ inputs.stage }} - 1 ))" >> "$GITHUB_OUTPUT"
+      # Where to resume from:
+      #  - stage 2+: the previous stage of this run
+      #  - stage 1:  an explicit resume_key, else the newest finished build of
+      #              the same Chromium version (incremental build), else nothing.
+      - name: Cache keys
+        id: keys
+        env:
+          STAGE: ${{ inputs.stage }}
+          RESUME_KEY: ${{ inputs.resume_key }}
+          RUN: ${{ github.run_id }}
+        run: |
+          VER=$(cat config/chromium_version)
+          {
+            echo "save=ec-out-$VER-$RUN-s$STAGE"
+            echo "final=ec-out-$VER-final-$RUN"
+            if [ "$STAGE" -gt 1 ]; then
+              echo "restore=ec-out-$VER-$RUN-s$((STAGE - 1))"; echo "prefix="; echo "required=true"
+            elif [ -n "$RESUME_KEY" ]; then
+              echo "restore=$RESUME_KEY"; echo "prefix="; echo "required=true"
+            else
+              echo "restore=ec-out-$VER-final-none"; echo "prefix=ec-out-$VER-final-"; echo "required=false"
+            fi
+          } | tee -a "$GITHUB_OUTPUT"
 
-      - name: Restore build progress from previous stage
-        if: inputs.stage > 1
+      - name: Restore build progress
         uses: actions/cache/restore@v4
         with:
           path: chromium/src/out/Release
-          key: ec-out-${{ github.run_id }}-s${{ steps.prev.outputs.n }}
-          fail-on-cache-miss: true
+          key: ${{ steps.keys.outputs.restore }}
+          restore-keys: ${{ steps.keys.outputs.prefix }}
+          fail-on-cache-miss: ${{ steps.keys.outputs.required == 'true' }}
 
       - name: Local args (API keys)
         env:
@@ -80,7 +104,16 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: chromium/src/out/Release
-          key: ec-out-${{ github.run_id }}-s${{ inputs.stage }}
+          key: ${{ steps.keys.outputs.save }}
+
+      # Kept so the next build of this Chromium version only recompiles what
+      # changed (e.g. a patch tweak takes minutes instead of ~12 hours).
+      - name: Save finished build for incremental builds
+        if: steps.build.outputs.done == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: chromium/src/out/Release
+          key: ${{ steps.keys.outputs.final }}
 
       - name: Sign
         id: pkg
