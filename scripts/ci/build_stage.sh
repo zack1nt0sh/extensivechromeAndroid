@@ -55,7 +55,8 @@ budget=$(( JOB_START + JOB_MINUTES * 60 - SAVE_MARGIN_MINUTES * 60 - now ))
 log "Build budget for this stage: $(( budget / 60 )) min"
 (( budget > 600 )) || die "Less than 10 minutes left for building; fetch took too long."
 
-log "Steps left: $(ninja -C "$OUT_DIR" -n "$TARGET" 2>/dev/null | grep -c '^\[' || true)"
+left=$(ninja -C "$OUT_DIR" -n "$TARGET" 2>/dev/null | grep -o '^\[[0-9]*/[0-9]*\]' | tail -1 | tr -dc '0-9/' | cut -d/ -f2 || true)
+log "Steps left: ${left:-0}"
 build_start=$(date +%s)
 set +e
 # SIGINT at the deadline lets ninja stop cleanly; if long-running steps keep it
