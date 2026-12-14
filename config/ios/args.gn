@@ -1,0 +1,20 @@
+# EXPERIMENTAL iPad build: Chromium's "Blink for iOS" content_shell for the
+# iOS/iPadOS *Simulator* (Apple silicon Macs). Not installable on a real iPad:
+# Apple only lets approved developers ship non-WebKit engines on devices.
+target_os = "ios"
+target_cpu = "arm64"
+target_environment = "simulator"
+target_platform = "iphoneos"
+use_blink = true
+
+is_debug = false
+is_component_build = false
+is_official_build = false
+enable_dsyms = false
+enable_stripping = false
+symbol_level = 0
+use_siso = false
+
+# Simulator builds need no Apple developer account.
+ios_enable_code_signing = false
+ios_content_shell_bundle_identifier = "io.github.extensivechrome.contentshell"

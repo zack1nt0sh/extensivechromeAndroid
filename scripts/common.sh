@@ -9,7 +9,7 @@ SRC_DIR="$WORK_DIR/src"
 DEPOT_TOOLS_DIR="${EC_DEPOT_TOOLS:-$ROOT_DIR/depot_tools}"
 OUT_NAME="${EC_OUT:-Release}"
 OUT_DIR="$SRC_DIR/out/$OUT_NAME"
-PATCH_DIR="$ROOT_DIR/patches"
+PATCH_DIR="${EC_PATCH_DIR:-$ROOT_DIR/patches}"
 CHROMIUM_VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/config/chromium_version")"
 PATCH_BRANCH="extensive/$CHROMIUM_VERSION"
 

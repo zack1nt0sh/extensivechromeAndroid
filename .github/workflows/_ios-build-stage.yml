@@ -1,0 +1,123 @@
+# One stage of the EXPERIMENTAL iPad (iOS Simulator) build. Same relay design
+# as _build-stage.yml, on a free GitHub-hosted Apple silicon macOS runner.
+name: ios-build-stage
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        type: number
+        required: true
+      runner:
+        type: string
+        default: macos-26
+    outputs:
+      done:
+        value: ${{ jobs.stage.outputs.done }}
+
+permissions:
+  contents: write
+
+env:
+  JOB_MINUTES: 355
+  SAVE_MARGIN_MINUTES: 40
+  EC_OUT: Release-iphonesimulator
+  EC_TARGET: content_shell
+  EC_ARGS_FILES: config/ios/args.gn
+  EC_PATCH_DIR: ${{ github.workspace }}/patches-ios
+
+jobs:
+  stage:
+    name: stage ${{ inputs.stage }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - name: Record start time
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+
+      - name: Prepare macOS runner (GNU tools, Xcode, disk)
+        run: scripts/ci/ios_setup_runner.sh
+
+      - name: Fetch Chromium for iOS
+        run: scripts/ci/ios_fetch.sh
+
+      - name: Cache keys
+        id: keys
+        env:
+          STAGE: ${{ inputs.stage }}
+          RUN: ${{ github.run_id }}
+        run: |
+          VER=$(cat config/chromium_version)
+          {
+            echo "save=ec-ios-out-$VER-$RUN-s$STAGE"
+            echo "final=ec-ios-out-$VER-final-$RUN"
+            if [ "$STAGE" -gt 1 ]; then
+              echo "restore=ec-ios-out-$VER-$RUN-s$((STAGE - 1))"; echo "prefix="; echo "required=true"
+            else
+              echo "restore=ec-ios-out-$VER-final-none"; echo "prefix=ec-ios-out-$VER-final-"; echo "required=false"
+            fi
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Restore build progress
+        uses: actions/cache/restore@v4
+        with:
+          path: chromium/src/out/Release-iphonesimulator
+          key: ${{ steps.keys.outputs.restore }}
+          restore-keys: ${{ steps.keys.outputs.prefix }}
+          fail-on-cache-miss: ${{ steps.keys.outputs.required == 'true' }}
+
+      - name: Compile
+        id: build
+        run: scripts/ci/build_stage.sh
+
+      - name: Save build progress
+        if: steps.build.outputs.done == 'false'
+        uses: actions/cache/save@v4
+        with:
+          path: chromium/src/out/Release-iphonesimulator
+          key: ${{ steps.keys.outputs.save }}
+
+      - name: Save finished build for incremental builds
+        if: steps.build.outputs.done == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: chromium/src/out/Release-iphonesimulator
+          key: ${{ steps.keys.outputs.final }}
+
+      - name: Package
+        if: steps.build.outputs.done == 'true'
+        run: scripts/ci/ios_package.sh
+
+      - name: Upload app (workflow artifact)
+        if: steps.build.outputs.done == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExtensiveChrome-iPadSimulator
+          path: dist/*
+          retention-days: 7
+          compression-level: 0
+
+      - name: Publish pre-release
+        if: steps.build.outputs.done == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(cat config/chromium_version)
+          TAG="ios-sim-v$VER-r${{ github.run_number }}"
+          cat > notes.md <<NOTES
+          EXPERIMENTAL: Chromium $VER "Blink for iOS" content_shell for the iPad/iPhone **Simulator** on an Apple silicon Mac.
+          It cannot be installed on a real iPad (Apple only allows approved developers to ship non-WebKit engines on devices), and it has no Chrome extension support.
+
+          Run on a Mac with Xcode:
+              unzip ExtensiveChrome-iPadSimulator-$VER.zip
+              open -a Simulator            # choose an iPad in File > Open Simulator
+              xcrun simctl install booted content_shell.app
+              xcrun simctl launch booted io.github.extensivechrome.contentshell
+          NOTES
+          gh release create "$TAG" dist/*.zip dist/*.sha256 --prerelease \
+            --target "$GITHUB_SHA" --title "iPad Simulator (experimental) $VER build ${{ github.run_number }}" \
+            --notes-file notes.md

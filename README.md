@@ -93,6 +93,14 @@ scripts/bootstrap.sh
 scripts/sync.sh && scripts/apply_patches.sh && scripts/build.sh release
 ```
 
+## iPad版（実験的・シミュレーター専用）
+
+`build-ios` ワークフロー（Actions → build-ios → Run workflow）で、Chromium上流の実験的な「Blink for iOS」の `content_shell` を、無料のmacOSランナーでiPad/iPhone**シミュレーター**向けにビルドします。
+
+- 実機のiPadにはインストールできません（AppleはWebKit以外のエンジンを、審査を通った開発者にしか認めていないため）。
+- Chrome拡張機能には対応していません（上流のiOS版Blinkに拡張機能の実装がないため）。
+- 成果物はReleasesのプレリリース（`ios-sim-v...`）に出ます。Xcodeの入ったMacで `xcrun simctl install booted content_shell.app` を実行して試せます。
+
 ## 拡張機能の入れ方
 
 - **Chrome ウェブストア**: `chromewebstore.google.com` を開き「Chromeに追加」。

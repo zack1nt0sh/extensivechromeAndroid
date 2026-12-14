@@ -15,7 +15,8 @@ mkdir -p "$OUT_DIR"
 
 # --- GN args -----------------------------------------------------------------
 want_args="$(mktemp)"
-cat "$ROOT_DIR/config/args.gn" "$ROOT_DIR/config/args-ci.gn" > "$want_args"
+# EC_ARGS_FILES: space-separated args files relative to the repo (iOS overrides it).
+for a in ${EC_ARGS_FILES:-config/args.gn config/args-ci.gn}; do cat "$ROOT_DIR/$a"; done > "$want_args"
 [[ -f "$ROOT_DIR/config/args.local.gn" ]] && cat "$ROOT_DIR/config/args.local.gn" >> "$want_args"
 if [[ ! -f "$OUT_DIR/build.ninja" ]]; then
   log "No previous build: gn gen"
@@ -35,7 +36,7 @@ rm -f "$want_args"
 # give changed files a fresh mtime: ninja then rebuilds just their dependents.
 STATE="$OUT_DIR/.ec_tracked_files"
 tracked() {
-  grep -h '^diff --git a/' "$PATCH_DIR"/*.patch | awk '{print substr($3, 3)}'
+  cat "$PATCH_DIR"/*.patch 2>/dev/null | grep '^diff --git a/' | awk '{print substr($3, 3)}' || true
   echo build/util/LASTCHANGE
   [[ -f "$STATE" ]] && awk '{print $2}' "$STATE"
 }

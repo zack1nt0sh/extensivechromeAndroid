@@ -1,0 +1,81 @@
+# EXPERIMENTAL iPad build (iOS Simulator only) on free GitHub-hosted macOS
+# runners. Manual start only. Up to 8 chained ~5 h stages, like build.yml.
+name: build-ios
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+
+  s1:
+    uses: ./.github/workflows/_ios-build-stage.yml
+    with:
+      stage: 1
+
+  s2:
+    needs: s1
+    if: needs.s1.outputs.done == 'false'
+    uses: ./.github/workflows/_ios-build-stage.yml
+    with:
+      stage: 2
+
+  s3:
+    needs: s2
+    if: needs.s2.outputs.done == 'false'
+    uses: ./.github/workflows/_ios-build-stage.yml
+    with:
+      stage: 3
+
+  s4:
+    needs: s3
+    if: needs.s3.outputs.done == 'false'
+    uses: ./.github/workflows/_ios-build-stage.yml
+    with:
+      stage: 4
+
+  s5:
+    needs: s4
+    if: needs.s4.outputs.done == 'false'
+    uses: ./.github/workflows/_ios-build-stage.yml
+    with:
+      stage: 5
+
+  s6:
+    needs: s5
+    if: needs.s5.outputs.done == 'false'
+    uses: ./.github/workflows/_ios-build-stage.yml
+    with:
+      stage: 6
+
+  s7:
+    needs: s6
+    if: needs.s6.outputs.done == 'false'
+    uses: ./.github/workflows/_ios-build-stage.yml
+    with:
+      stage: 7
+
+  s8:
+    needs: s7
+    if: needs.s7.outputs.done == 'false'
+    uses: ./.github/workflows/_ios-build-stage.yml
+    with:
+      stage: 8
+
+  result:
+    needs: [s1, s2, s3, s4, s5, s6, s7, s8]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that a stage finished the app
+        env:
+          DONE: ${{ join(needs.*.outputs.done, ',') }}
+        run: |
+          echo "done=$DONE"
+          case ",$DONE," in *,true,*) echo "Published: see Releases";; *) echo "::error::Build did not finish"; exit 1;; esac
