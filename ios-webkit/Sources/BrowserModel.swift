@@ -24,6 +24,14 @@ struct SidePanelState: Equatable {
     let webView: WKWebView
 }
 
+/// An extension waiting for the user's OK before it is added.
+struct PendingInstall: Identifiable {
+    let id: String
+    let name: String
+    let summary: String
+    let continuation: CheckedContinuation<Bool, Never>
+}
+
 /// Popup of an extension's toolbar action.
 struct ActionPopup: Identifiable {
     let id = UUID()
@@ -40,6 +48,10 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
     @Published var sidePanel: SidePanelState?
     @Published var popup: ActionPopup?
     @Published var message: String?
+    @Published var pendingInstall: PendingInstall?
+
+    /// The page AI assistant shipped inside the app (extensions/page-assistant).
+    static let builtInAssistantID = "builtin-page-assistant"
 
     static let homeURL = URL(string: "https://www.google.com/")!
 
@@ -114,9 +126,10 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
     // MARK: Extensions
 
     func loadInstalledExtensions() async {
+        installBuiltInAssistant()
         let dir = ExtensionInstaller.extensionsDirectory
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        for id in ids.sorted() {
+        for id in ids.sorted() where !id.hasPrefix(".") {
             await loadExtension(id: id, at: dir.appendingPathComponent(id, isDirectory: true))
         }
     }
@@ -161,6 +174,40 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
         }
     }
 
+    /// Copies the bundled assistant into place on every launch so it is
+    /// updated together with the app (its settings live in extension storage).
+    func installBuiltInAssistant() {
+        guard let source = Bundle.main.url(forResource: "page-assistant", withExtension: nil) else {
+            message = "内蔵AIアシスタントが見つかりません"
+            return
+        }
+        let fm = FileManager.default
+        let target = ExtensionInstaller.extensionsDirectory.appendingPathComponent(Self.builtInAssistantID, isDirectory: true)
+        do {
+            try fm.createDirectory(at: ExtensionInstaller.extensionsDirectory, withIntermediateDirectories: true)
+            try? fm.removeItem(at: target)
+            try fm.copyItem(at: source, to: target)
+            try ExtensionInstaller.patch(extensionAt: target)
+        } catch {
+            message = "内蔵AIアシスタントを準備できません: \(error.localizedDescription)"
+        }
+    }
+
+    /// Asks the user before an extension is added, listing what it can access.
+    private func confirmInstall(id: String, at dir: URL) async -> Bool {
+        if AutoTest.isEnabled { return true }
+        let info = ExtensionInstaller.permissionSummary(extensionAt: dir)
+        return await withCheckedContinuation { continuation in
+            pendingInstall = PendingInstall(id: id, name: info.name, summary: info.summary, continuation: continuation)
+        }
+    }
+
+    func resolvePendingInstall(_ accepted: Bool) {
+        guard let pending = pendingInstall else { return }
+        pendingInstall = nil
+        pending.continuation.resume(returning: accepted)
+    }
+
     func install(fromStore input: String) async {
         guard let id = ExtensionInstaller.extensionID(from: input) else {
             message = "拡張機能のID（32文字）またはウェブストアのURLを入力してください"
@@ -189,11 +236,24 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
     }
 
     private func install(package data: Data, id: String) async throws {
+        guard id != Self.builtInAssistantID else { throw NSError(domain: "ExtensiveBrowser", code: 2) }
+        // Unpack to a staging directory first: nothing replaces an installed
+        // extension until the user agrees.
+        let staging = ExtensionInstaller.extensionsDirectory.appendingPathComponent(".staging-\(id)", isDirectory: true)
+        try? FileManager.default.removeItem(at: staging)
+        _ = try ExtensionInstaller.install(package: data, id: ".staging-\(id)")
+        guard await confirmInstall(id: id, at: staging) else {
+            try? FileManager.default.removeItem(at: staging)
+            message = "インストールをキャンセルしました"
+            return
+        }
         if let old = extensions.first(where: { $0.id == id }) {
             try? controller.unload(old.context)
             extensions.removeAll { $0.id == id }
         }
-        let dir = try ExtensionInstaller.install(package: data, id: id)
+        let dir = ExtensionInstaller.extensionsDirectory.appendingPathComponent(id, isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        try FileManager.default.moveItem(at: staging, to: dir)
         await loadExtension(id: id, at: dir)
         if let ext = extensions.first(where: { $0.id == id }) {
             message = "「\(ext.name)」をインストールしました"

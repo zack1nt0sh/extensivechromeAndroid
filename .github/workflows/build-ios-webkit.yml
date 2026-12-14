@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - ios-webkit/**
+      - extensions/**
       - .github/workflows/build-ios-webkit.yml
 
 permissions:

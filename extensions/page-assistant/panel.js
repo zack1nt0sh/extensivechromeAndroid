@@ -209,10 +209,11 @@ async function init() {
   if (!apiKey) addMessage('info', 'Gemini の APIキー（無料）を ⚙ から設定すると、ここでページについて質問できます。キーがなくても「Geminiウェブで開く」で使えます。');
 
   // Requests from the context menu.
-  const pending = (await chrome.storage.session.get('pendingRequest').catch(() => ({}))).pendingRequest
+  const session = chrome.storage.session;
+  const pending = (session && (await session.get('pendingRequest').catch(() => ({}))).pendingRequest)
     || (await chrome.storage.local.get('pendingRequest')).pendingRequest;
   if (pending) {
-    chrome.storage.session.remove('pendingRequest').catch(() => {});
+    if (session) session.remove('pendingRequest').catch(() => {});
     chrome.storage.local.remove('pendingRequest');
     if (pending.kind === 'selection') ask('ページ内の次の部分を分かりやすく説明してください:\n「' + pending.text.slice(0, 4000) + '」');
     else ask('このページの内容を日本語で簡潔に要約してください。重要なポイントを箇条書きで。');

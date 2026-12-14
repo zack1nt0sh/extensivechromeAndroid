@@ -75,6 +75,24 @@ enum AutoTest {
                 try? await Task.sleep(for: .seconds(10))
                 result["panel"] = await probe(model.sidePanel?.webView)
                 await checkpoint("panel-\(ext.id.prefix(8))")
+                // Built-in assistant: optionally ask Gemini for real (key from a CI secret).
+                if ext.id == BrowserModel.builtInAssistantID, let webView = model.sidePanel?.webView,
+                   let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-autotestGeminiKey"),
+                   i + 1 < ProcessInfo.processInfo.arguments.count {
+                    let key = ProcessInfo.processInfo.arguments[i + 1]
+                    _ = try? await webView.callAsyncJavaScript(
+                        "await chrome.storage.local.set({ apiKey: key }); return true;",
+                        arguments: ["key": key], contentWorld: .page)
+                    webView.reload()
+                    try? await Task.sleep(for: .seconds(4))
+                    _ = try? await webView.evaluateJavaScript(
+                        "(() => { const b = document.querySelector('#quick [data-prompt]'); if (b) b.click(); return !!b; })()")
+                    try? await Task.sleep(for: .seconds(25))
+                    result["geminiAnswer"] = await probe(webView)
+                    await checkpoint("assistant-gemini")
+                    _ = try? await webView.callAsyncJavaScript(
+                        "await chrome.storage.local.remove('apiKey'); return true;", contentWorld: .page)
+                }
                 // The probe extension has a "read this page" button (tabs + scripting).
                 if let webView = model.sidePanel?.webView {
                     _ = try? await webView.evaluateJavaScript(

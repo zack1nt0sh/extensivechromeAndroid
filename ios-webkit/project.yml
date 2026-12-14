@@ -13,7 +13,12 @@ targets:
   ExtensiveBrowser:
     type: application
     platform: iOS
-    sources: [Sources]
+    sources:
+      - Sources
+      # Built-in page AI assistant (same extension as the Android build).
+      - path: ../extensions/page-assistant
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.extensivechrome.webkit

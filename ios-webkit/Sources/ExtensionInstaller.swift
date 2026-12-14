@@ -130,6 +130,39 @@ enum ExtensionInstaller {
     /// not fail; the scripts are already listed in background.scripts.
     static let importScriptsShim = "if (typeof importScripts !== 'function') { globalThis.importScripts = () => {}; }"
 
+    /// Name and a readable list of what the extension asks for (install dialog).
+    static func permissionSummary(extensionAt dir: URL) -> (name: String, summary: String) {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")),
+              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ("（不明）", "manifest.json を読めません")
+        }
+        var name = manifest["name"] as? String ?? "（名前なし）"
+        if name.hasPrefix("__MSG_"), name.hasSuffix("__") {
+            let key = String(name.dropFirst(6).dropLast(2)).lowercased()
+            for locale in ["ja", manifest["default_locale"] as? String ?? "en", "en"] {
+                if let d = try? Data(contentsOf: dir.appendingPathComponent("_locales/\(locale)/messages.json")),
+                   let messages = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                   let entry = messages.first(where: { $0.key.lowercased() == key })?.value as? [String: Any],
+                   let text = entry["message"] as? String {
+                    name = text
+                    break
+                }
+            }
+        }
+        let permissions = (manifest["permissions"] as? [String] ?? []).filter { $0 != "nativeMessaging" }
+        var hosts = manifest["host_permissions"] as? [String] ?? []
+        for script in manifest["content_scripts"] as? [[String: Any]] ?? [] {
+            hosts += script["matches"] as? [String] ?? []
+        }
+        let allSites = hosts.contains { $0 == "<all_urls>" || $0.hasPrefix("*://*/") || $0.hasPrefix("http://*/") || $0.hasPrefix("https://*/") }
+        var lines: [String] = []
+        if allSites { lines.append("・すべてのウェブサイトのデータの読み取りと変更") }
+        else if !hosts.isEmpty { lines.append("・次のサイトのデータの読み取りと変更: " + Array(Set(hosts)).sorted().prefix(5).joined(separator: ", ")) }
+        if !permissions.isEmpty { lines.append("・権限: " + permissions.joined(separator: ", ")) }
+        if permissions.contains("debugger") { lines.append("※ debugger はこのブラウザでは使えないため、一部の機能が動かない可能性があります") }
+        return (name, lines.isEmpty ? "特別な権限は要求していません" : lines.joined(separator: "\n"))
+    }
+
     /// Side panel page declared by the extension (manifest "side_panel.default_path").
     static func sidePanelPath(manifest: [String: Any]) -> String? {
         (manifest["side_panel"] as? [String: Any])?["default_path"] as? String

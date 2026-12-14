@@ -15,6 +15,10 @@ enum ZipArchive {
         }
     }
 
+    static let maxEntries = 20_000
+    static let maxFileSize = 64 << 20      // 64 MB per file
+    static let maxTotalSize = 256 << 20    // 256 MB per extension
+
     static func extract(_ data: Data, to destination: URL) throws {
         let bytes = [UInt8](data)
         func u16(_ o: Int) -> Int { Int(bytes[o]) | Int(bytes[o + 1]) << 8 }
@@ -31,7 +35,9 @@ enum ZipArchive {
         }
         guard eocd >= 0 else { throw ZipError.notAZip }
         let entryCount = u16(eocd + 10)
+        guard entryCount <= maxEntries else { throw ZipError.unsupported("too many files (\(entryCount))") }
         var p = u32(eocd + 16)
+        var totalSize = 0
 
         let fm = FileManager.default
         let root = destination.standardizedFileURL
@@ -51,7 +57,11 @@ enum ZipArchive {
             let parts = name.split(separator: "/")
             if name.hasPrefix("/") || parts.contains("..") { throw ZipError.corrupt("unsafe path \(name)") }
             let target = root.appendingPathComponent(name).standardizedFileURL
-            guard target.path.hasPrefix(root.path) else { throw ZipError.corrupt("unsafe path \(name)") }
+            guard target.path.hasPrefix(root.path + "/") else { throw ZipError.corrupt("unsafe path \(name)") }
+            // Refuse zip bombs: sizes come from the archive and are checked
+            // before any memory is allocated.
+            totalSize += size
+            guard size <= maxFileSize, totalSize <= maxTotalSize else { throw ZipError.unsupported("archive too large") }
 
             if name.hasSuffix("/") {
                 try fm.createDirectory(at: target, withIntermediateDirectories: true)

@@ -16,8 +16,8 @@ chrome.contextMenus && chrome.contextMenus.onClicked.addListener(async (info, ta
   const request = info.menuItemId === 'ask-ai'
     ? { kind: 'selection', text: info.selectionText || '' }
     : { kind: 'summarize' };
-  await chrome.storage.session.set({ pendingRequest: request }).catch(() =>
-    chrome.storage.local.set({ pendingRequest: request }));
+  const area = chrome.storage.session || chrome.storage.local;
+  await area.set({ pendingRequest: request }).catch(() => chrome.storage.local.set({ pendingRequest: request }));
   if (tab && chrome.sidePanel.open) {
     try { await chrome.sidePanel.open({ tabId: tab.id }); } catch (e) {}
   }

@@ -15,6 +15,7 @@ on:
     paths:
       - ios-webkit/**
       - test-extension/**
+      - extensions/**
       - .github/workflows/test-ios-webkit.yml
 
 permissions:
@@ -78,9 +79,13 @@ jobs:
       - name: Run the app (autotest)
         env:
           UDID: ${{ steps.sim.outputs.udid }}
+          # Optional repository secret: a free Google AI Studio key lets the
+          # test ask Gemini for real through the built-in assistant.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           mkdir -p shots
           ARGS=(-autotest)
+          if [ -n "$GEMINI_API_KEY" ]; then ARGS+=(-autotestGeminiKey "$GEMINI_API_KEY"); fi
           for id in $STORE_IDS; do ARGS+=(-autotestStore "$id"); done
           xcrun simctl launch "$UDID" "$BUNDLE_ID" "${ARGS[@]}"
           seen=""
