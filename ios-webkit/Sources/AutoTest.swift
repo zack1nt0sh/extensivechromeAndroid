@@ -81,6 +81,7 @@ enum AutoTest {
                         "(() => { const b = document.getElementById('read'); if (b) b.click(); return !!b; })()")
                     try? await Task.sleep(for: .seconds(5))
                     result["panelAfterRead"] = await probe(webView)
+                    result["apiChecks"] = await apiChecks(webView)
                     await checkpoint("panel-read-\(ext.id.prefix(8))")
                 }
             }
@@ -96,6 +97,35 @@ enum AutoTest {
         }
         log("done")
         await checkpoint("done")
+    }
+
+    /// Calls the APIs side-chat extensions rely on, one by one, from the panel.
+    static func apiChecks(_ webView: WKWebView) async -> Any {
+        let js = """
+        const out = {};
+        const withTimeout = (p, ms) => Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+        let tabId = null;
+        try {
+          const tabs = await withTimeout(chrome.tabs.query({ active: true, currentWindow: true }), 4000);
+          out.tabsQuery = tabs.map(t => ({ id: t.id, url: t.url, title: t.title }));
+          tabId = tabs.length ? tabs[0].id : null;
+        } catch (e) { out.tabsQueryError = String(e); }
+        try {
+          const r = await withTimeout(chrome.scripting.executeScript({ target: { tabId }, func: () => document.title }), 4000);
+          out.executeScript = r.map(x => x.result);
+        } catch (e) { out.executeScriptError = String(e); }
+        try {
+          out.sendMessageToBackground = await withTimeout(chrome.runtime.sendMessage({ type: 'page' }), 6000);
+        } catch (e) { out.sendMessageError = String(e); }
+        try { await withTimeout(chrome.storage.local.set({ probe: 1 }), 3000); out.storage = (await chrome.storage.local.get('probe')).probe; }
+        catch (e) { out.storageError = String(e); }
+        return out;
+        """
+        do {
+            return try await webView.callAsyncJavaScript(js, contentWorld: .page) ?? "nil"
+        } catch {
+            return "callAsyncJavaScript error: \(error)"
+        }
     }
 
     /// Snapshot of what an extension page shows (and which chrome APIs it sees).

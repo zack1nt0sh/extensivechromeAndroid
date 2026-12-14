@@ -46,7 +46,7 @@ enum ExtensionInstaller {
     }
 
     static let shimFile = "__extensive_shim.js"
-    static let backgroundWrapperFile = "__extensive_bg.js"
+    static let shimMarker = "Added by ExtensiveBrowser: chrome.sidePanel for WebKit."
 
     static func patch(extensionAt dir: URL) throws {
         let manifestURL = dir.appendingPathComponent("manifest.json")
@@ -57,16 +57,19 @@ enum ExtensionInstaller {
         }
         try shimSource.write(to: dir.appendingPathComponent(shimFile), atomically: true, encoding: .utf8)
 
-        // Background service worker: load the shim first.
-        if var background = manifest["background"] as? [String: Any],
-           let worker = background["service_worker"] as? String, worker != backgroundWrapperFile {
-            let isModule = (background["type"] as? String) == "module"
-            let wrapper = isModule
-                ? "import './\(shimFile)';\nimport './\(worker)';\n"
-                : "importScripts('\(shimFile)', '\(worker)');\n"
-            try wrapper.write(to: dir.appendingPathComponent(backgroundWrapperFile), atomically: true, encoding: .utf8)
-            background["service_worker"] = backgroundWrapperFile
-            manifest["background"] = background
+        // Background worker: prepend the shim to the worker script itself
+        // (works whether WebKit runs it as a worker, a module or a page).
+        if let background = manifest["background"] as? [String: Any] {
+            var scripts: [String] = []
+            if let worker = background["service_worker"] as? String { scripts.append(worker) }
+            scripts += background["scripts"] as? [String] ?? []
+            for script in scripts {
+                let file = dir.appendingPathComponent(script.hasPrefix("/") ? String(script.dropFirst()) : script)
+                guard var source = try? String(contentsOf: file, encoding: .utf8),
+                      !source.contains(shimMarker) else { continue }
+                source = shimSource + "\n" + source
+                try source.write(to: file, atomically: true, encoding: .utf8)
+            }
         }
 
         // Native messaging lets the shim reach the app.
