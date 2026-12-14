@@ -53,6 +53,14 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
     /// The page AI assistant shipped inside the app (extensions/page-assistant).
     static let builtInAssistantID = "builtin-page-assistant"
 
+    /// Gemini app (gemini.google.com) as a native side panel: the user's own
+    /// Google account and Gemini quota, no API key. Opened as a top-level page
+    /// so sign-in cookies work (an iframe would be blocked by WebKit's
+    /// tracking prevention).
+    static let geminiPanelID = "gemini"
+    static let geminiURL = URL(string: "https://gemini.google.com/app")!
+    private var geminiWebView: WKWebView?
+
     static let homeURL = URL(string: "https://www.google.com/")!
 
     override init() {
@@ -279,11 +287,90 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
     /// Toolbar button: side-panel extensions toggle their panel
     /// (openPanelOnActionClick), others run their action / popup.
     func actionTapped(_ ext: InstalledExtension) {
+        // The built-in assistant opens Gemini itself (Google account, no API key).
+        if ext.id == Self.builtInAssistantID {
+            if sidePanel?.extensionID == Self.geminiPanelID { sidePanel = nil } else { showGeminiPanel() }
+            return
+        }
         if ext.sidePanelPath != nil {
             if sidePanel?.extensionID == ext.id { sidePanel = nil } else { showSidePanel(ext) }
         } else {
             ext.context.performAction(for: activeTab)
         }
+    }
+
+    func showGeminiPanel() {
+        let webView: WKWebView
+        if let existing = geminiWebView {
+            webView = existing
+        } else {
+            webView = WKWebView(frame: .zero, configuration: makeConfiguration())
+            webView.isInspectable = true
+            webView.allowsBackForwardNavigationGestures = true
+            webView.load(URLRequest(url: Self.geminiURL))
+            geminiWebView = webView
+        }
+        sidePanel = SidePanelState(extensionID: Self.geminiPanelID, url: Self.geminiURL, webView: webView)
+    }
+
+    /// Puts the current page (and an instruction) into Gemini's prompt box,
+    /// sending it when `send` is true. Returns a short status for the UI/tests.
+    @discardableResult
+    func sendPageToGemini(instruction: String, send: Bool) async -> String {
+        guard let tab = activeTab else { return "no-tab" }
+        if sidePanel?.extensionID != Self.geminiPanelID {
+            showGeminiPanel()
+            try? await Task.sleep(for: .seconds(3))
+        }
+        guard let gemini = geminiWebView else { return "no-gemini" }
+        let pageJS = """
+        JSON.stringify({ title: document.title, url: location.href,
+          text: (document.body ? document.body.innerText : '').slice(0, 30000),
+          truncated: (document.body ? document.body.innerText.length : 0) > 30000 })
+        """
+        guard let json = try? await tab.webView.evaluateJavaScript(pageJS) as? String,
+              let page = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            message = "このページの内容を読み取れません"
+            return "page-unreadable"
+        }
+        let title = page["title"] as? String ?? ""
+        let url = page["url"] as? String ?? ""
+        let body = page["text"] as? String ?? ""
+        let truncated = (page["truncated"] as? Bool ?? false) ? "\n（長いページのため先頭部分のみ）" : ""
+        let prompt = (instruction.isEmpty ? "次のWebページについて質問します。" : instruction)
+            + "\n\n<page>\nタイトル: \(title)\nURL: \(url)\(truncated)\n本文:\n\(body)\n</page>"
+        let insertJS = """
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const findEditor = () => document.querySelector('rich-textarea .ql-editor[contenteditable="true"], div.ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea[aria-label]');
+        const findSend = () => document.querySelector('button.send-button, button[data-test-id="send-button"], button[aria-label*="送信"], button[aria-label*="Send"]');
+        let editor = null;
+        for (let i = 0; i < 40 && !(editor = findEditor()); i++) await sleep(250);
+        if (!editor) return 'editor-not-found';
+        editor.focus();
+        if (editor.tagName === 'TEXTAREA') { editor.value = text; editor.dispatchEvent(new Event('input', { bubbles: true })); }
+        else { document.execCommand('selectAll', false); document.execCommand('insertText', false, text); }
+        if (!send) return 'inserted';
+        for (let i = 0; i < 24; i++) {
+          const b = findSend();
+          if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { b.click(); return 'sent'; }
+          await sleep(250);
+        }
+        return 'inserted-not-sent';
+        """
+        let result: String
+        do {
+            result = (try await gemini.callAsyncJavaScript(
+                insertJS, arguments: ["text": prompt, "send": send], contentWorld: .page) as? String) ?? "unknown"
+        } catch {
+            result = "error: \(error.localizedDescription)"
+        }
+        if result == "editor-not-found" || result.hasPrefix("error") {
+            UIPasteboard.general.string = prompt
+            message = "Gemini の入力欄が見つかりません（ログインが必要かもしれません）。内容をコピーしたので、入力欄に貼り付けてください。"
+        } else if result == "inserted-not-sent", send {
+            message = "入力欄に入れました。Gemini の送信ボタンを押してください。"
+        }
+        return result
     }
 
     func showSidePanel(_ ext: InstalledExtension, path: String? = nil) {

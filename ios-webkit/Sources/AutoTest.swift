@@ -106,6 +106,18 @@ enum AutoTest {
             results.append(result)
         }
 
+        // Native Gemini panel (Google account): load it and try to put the page
+        // into its prompt box without sending (the runner is not signed in).
+        model.showGeminiPanel()
+        try? await Task.sleep(for: .seconds(12))
+        await checkpoint("gemini-native")
+        let geminiResult = await model.sendPageToGemini(instruction: "テスト（送信しません）", send: false)
+        log("gemini native insert: \(geminiResult)")
+        model.message = nil
+        await checkpoint("gemini-native-inserted")
+        let geminiURL = model.sidePanel?.webView.url?.absoluteString ?? ""
+        results.append(["id": "gemini-native", "insert": geminiResult, "url": geminiURL])
+
         let summary: [String: Any] = [
             "tabs": model.tabs.map { $0.webView.url?.absoluteString ?? "" },
             "extensions": results,

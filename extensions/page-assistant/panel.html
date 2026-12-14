@@ -13,20 +13,21 @@
 </header>
 
 <section id="settings" hidden>
-  <h2>Gemini の設定</h2>
-  <p class="note">
-    Google AI Studio で<strong>無料のAPIキー</strong>を取得して貼り付けてください。
-    課金を有効にしない限り料金はかかりません（無料枠には回数制限があります）。
-    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">APIキーを取得</a>
-  </p>
-  <label>APIキー <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..."></label>
-  <label>モデル <input id="model" type="text" spellcheck="false" placeholder="gemini-flash-latest"></label>
+  <h2>使い方を選ぶ</h2>
+  <label class="radio"><input type="radio" name="mode" value="google"> <strong>Googleアカウント（おすすめ）</strong><br>
+    <span class="note">gemini.google.com をこのパネルで開きます。Geminiアプリと同じ利用枠（Google AI Pro などの契約を含む）を使い、APIキーや従量課金は不要です。</span></label>
+  <label class="radio"><input type="radio" name="mode" value="api"> APIキー（Gemini API）<br>
+    <span class="note">Google AI Studio のキーを使います。無料枠では送信内容が改善に使われる場合があり、有料枠は従量課金です。</span></label>
+  <div id="api-settings">
+    <label>APIキー <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..."></label>
+    <label>モデル <input id="model" type="text" spellcheck="false" placeholder="gemini-flash-latest"></label>
+    <p class="note"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">APIキーを取得</a></p>
+  </div>
   <div class="row">
     <button id="save-settings" class="primary">保存</button>
     <button id="close-settings">閉じる</button>
   </div>
-  <p class="note">キーはこの端末のブラウザ内にだけ保存されます。質問したときだけ、ページの内容と質問がGoogle（Gemini API）に送られます。</p>
-  <p class="note warn"><strong>注意：</strong>無料枠では、送った内容がGoogleのサービス改善に使われ、人が確認する場合があります。
+  <p class="note warn"><strong>注意：</strong>ボタンを押すと、表示中のページの内容がGoogle（Gemini）に送られます。
     患者情報・個人情報・パスワード・社外秘などが表示されたページでは使わないでください。</p>
 </section>
 
@@ -35,18 +36,27 @@
   <button data-prompt="このページの重要なポイントを3つ挙げて、それぞれ一文で説明してください。">要点3つ</button>
   <button data-prompt="このページを読んだ人が次に知りたくなりそうな質問を5つ挙げてください。">関連する質問</button>
   <button id="selection-btn">選択範囲を説明</button>
-  <button id="gemini-web">Geminiウェブで開く</button>
+  <button id="attach-btn" class="google-only" title="ページの内容を入力欄に入れるだけ（送信しない）">ページを添付</button>
+  <button id="gemini-login" class="google-only">ログイン</button>
 </section>
 
-<main id="log" aria-live="polite"></main>
+<!-- Googleアカウント方式: Gemini そのものを表示 -->
+<main id="google-mode" hidden>
+  <div id="gemini-status" class="note"></div>
+  <iframe id="gemini" title="Gemini" allow="clipboard-read; clipboard-write; microphone"></iframe>
+</main>
 
-<form id="form">
-  <textarea id="input" rows="2" placeholder="このページについて質問（Enterで送信、Shift+Enterで改行）"></textarea>
-  <div class="row">
-    <button type="submit" class="primary" id="send">送信</button>
-    <button type="button" id="reset">新しい会話</button>
-  </div>
-</form>
+<!-- APIキー方式: 自前のチャット画面 -->
+<main id="api-mode" hidden>
+  <div id="log" aria-live="polite"></div>
+  <form id="form">
+    <textarea id="input" rows="2" placeholder="このページについて質問（Enterで送信、Shift+Enterで改行）"></textarea>
+    <div class="row">
+      <button type="submit" class="primary" id="send">送信</button>
+      <button type="button" id="reset">新しい会話</button>
+    </div>
+  </form>
+</main>
 <script src="panel.js"></script>
 </body>
 </html>

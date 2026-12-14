@@ -92,7 +92,10 @@ struct ContentView: View {
                 }
                 .contextMenu {
                     Text(ext.name)
-                    if ext.sidePanelPath != nil {
+                    if ext.id == BrowserModel.builtInAssistantID {
+                        Button("Gemini（Googleアカウント）を開く") { model.showGeminiPanel() }
+                        Button("APIキー方式のパネルを開く") { model.showSidePanel(ext) }
+                    } else if ext.sidePanelPath != nil {
                         Button("サイドパネルを開く") { model.showSidePanel(ext) }
                     }
                     Button("アクションを実行") { ext.context.performAction(for: model.activeTab) }
@@ -129,15 +132,37 @@ struct ContentView: View {
     private func sidePanelView(_ panel: SidePanelState) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Text(model.extensions.first { $0.id == panel.extensionID }?.name ?? "")
+                Text(panel.extensionID == BrowserModel.geminiPanelID
+                     ? "Gemini" : (model.extensions.first { $0.id == panel.extensionID }?.name ?? ""))
                     .font(.headline).lineLimit(1)
                 Spacer()
                 Button { model.sidePanel = nil } label: { Image(systemName: "xmark") }
             }
             .padding(10)
+            if panel.extensionID == BrowserModel.geminiPanelID {
+                // Same idea as "Gemini in Chrome": hand the current page to Gemini.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        geminiButton("要約", "このページの内容を日本語で簡潔に要約してください。重要なポイントを箇条書きで。")
+                        geminiButton("要点3つ", "このページの重要なポイントを3つ挙げて、それぞれ一文で説明してください。")
+                        geminiButton("関連する質問", "このページを読んだ人が次に知りたくなりそうな質問を5つ挙げてください。")
+                        Button("ページを添付") { Task { await model.sendPageToGemini(instruction: "", send: false) } }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding(.horizontal, 10)
+                }
+                .padding(.bottom, 6)
+            }
             Divider()
             WebViewHost(webView: panel.webView)
         }
+    }
+}
+
+extension ContentView {
+    fileprivate func geminiButton(_ title: String, _ instruction: String) -> some View {
+        Button(title) { Task { await model.sendPageToGemini(instruction: instruction, send: true) } }
+            .buttonStyle(.bordered)
     }
 }
 
