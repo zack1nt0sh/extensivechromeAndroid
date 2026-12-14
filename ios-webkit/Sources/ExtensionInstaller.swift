@@ -57,18 +57,31 @@ enum ExtensionInstaller {
         }
         try shimSource.write(to: dir.appendingPathComponent(shimFile), atomically: true, encoding: .utf8)
 
-        // Background worker: prepend the shim to the worker script itself
-        // (works whether WebKit runs it as a worker, a module or a page).
-        if let background = manifest["background"] as? [String: Any] {
-            var scripts: [String] = []
-            if let worker = background["service_worker"] as? String { scripts.append(worker) }
-            scripts += background["scripts"] as? [String] ?? []
-            for script in scripts {
-                let file = dir.appendingPathComponent(script.hasPrefix("/") ? String(script.dropFirst()) : script)
-                guard var source = try? String(contentsOf: file, encoding: .utf8),
-                      !source.contains(shimMarker) else { continue }
-                source = shimSource + "\n" + source
-                try source.write(to: file, atomically: true, encoding: .utf8)
+        // Background: iOS only runs service workers in WKWebView for apps with
+        // Apple's browser entitlement, so an MV3 "service_worker" never starts.
+        // Run the same script as a non-persistent background page instead
+        // (supported by WebKit for MV3), and turn importScripts('a.js', ...)
+        // with literal paths into additional background scripts.
+        if var background = manifest["background"] as? [String: Any] {
+            var scripts = background["scripts"] as? [String] ?? []
+            if let worker = background["service_worker"] as? String {
+                let workerURL = dir.appendingPathComponent(worker.hasPrefix("/") ? String(worker.dropFirst()) : worker)
+                let source = (try? String(contentsOf: workerURL, encoding: .utf8)) ?? ""
+                scripts += importedScripts(in: source, relativeTo: worker)
+                scripts.append(worker)
+                background.removeValue(forKey: "service_worker")
+                background["scripts"] = scripts
+                background["persistent"] = false
+                manifest["background"] = background
+            }
+            // Prepend the shim (and an importScripts no-op for converted workers)
+            // to the first background script.
+            if let first = scripts.first {
+                let file = dir.appendingPathComponent(first.hasPrefix("/") ? String(first.dropFirst()) : first)
+                if var source = try? String(contentsOf: file, encoding: .utf8), !source.contains(shimMarker) {
+                    source = shimSource + "\n" + importScriptsShim + "\n" + source
+                    try source.write(to: file, atomically: true, encoding: .utf8)
+                }
             }
         }
 
@@ -94,6 +107,28 @@ enum ExtensionInstaller {
             }
         }
     }
+
+    /// Literal paths passed to importScripts(...) in a service worker script.
+    static func importedScripts(in source: String, relativeTo worker: String) -> [String] {
+        guard let call = try? NSRegularExpression(pattern: #"importScripts\s*\(([^)]*)\)"#),
+              let literal = try? NSRegularExpression(pattern: #"['"]([^'"]+)['"]"#) else { return [] }
+        let base = (worker as NSString).deletingLastPathComponent
+        var result: [String] = []
+        let ns = source as NSString
+        for match in call.matches(in: source, range: NSRange(location: 0, length: ns.length)) {
+            let args = ns.substring(with: match.range(at: 1)) as NSString
+            for lit in literal.matches(in: args as String, range: NSRange(location: 0, length: args.length)) {
+                var path = args.substring(with: lit.range(at: 1))
+                if path.hasPrefix("/") { path.removeFirst() } else if !base.isEmpty { path = base + "/" + path }
+                if !result.contains(path) { result.append(path) }
+            }
+        }
+        return result
+    }
+
+    /// In a background page the converted worker's importScripts() calls must
+    /// not fail; the scripts are already listed in background.scripts.
+    static let importScriptsShim = "if (typeof importScripts !== 'function') { globalThis.importScripts = () => {}; }"
 
     /// Side panel page declared by the extension (manifest "side_panel.default_path").
     static func sidePanelPath(manifest: [String: Any]) -> String? {
