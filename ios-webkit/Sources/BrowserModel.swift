@@ -136,6 +136,18 @@ final class BrowserModel: NSObject, ObservableObject, WKWebExtensionControllerDe
                 context.setPermissionStatus(.grantedExplicitly, for: pattern)
             }
             try controller.load(context)
+            // Start the background worker now (event listeners such as
+            // runtime.onMessage live there) and surface any startup error.
+            if webExtension.hasBackgroundContent {
+                context.loadBackgroundContent { [weak self] error in
+                    let text = "background \(id): " + (error.map { "ERROR \($0)" } ?? "started")
+                    NSLog("EXTENSION: %@", text)
+                    if AutoTest.isEnabled { AutoTest.log(text) }
+                    if let error { self?.message = "\(webExtension.displayName ?? id) のバックグラウンド処理を開始できません: \(error.localizedDescription)" }
+                }
+            } else if AutoTest.isEnabled {
+                AutoTest.log("background \(id): none declared")
+            }
             let installed = InstalledExtension(
                 id: id, context: context,
                 sidePanelPath: ExtensionInstaller.sidePanelPath(manifest: webExtension.manifest))
