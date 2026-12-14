@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ExtensiveChrome <noreply@example.invalid>
+Date: Mon, 14 Dec 2026 12:51:46 +0000
+Subject: [PATCH] Add web page font size settings to Accessibility settings
+
+Desktop Android registers and applies the same web font size prefs as
+desktop Chrome (webkit.webprefs.default_font_size / minimum_font_size,
+see chrome://settings/fonts), but has no UI for them because the WebUI
+settings page is not built for Android.
+
+Add "Font size" and "Minimum font size" sliders at the top of
+Settings > Accessibility. The prefs are profile-wide WebPreferences, so
+they also apply to extension side panels (ChatGPT / Claude side chats),
+not only to tabs.
+---
+ .../accessibility/AccessibilitySettings.java  | 72 +++++++++++++++++++
+ 1 file changed, 72 insertions(+)
+
+diff --git a/components/browser_ui/accessibility/android/java/src/org/chromium/components/browser_ui/accessibility/AccessibilitySettings.java b/components/browser_ui/accessibility/android/java/src/org/chromium/components/browser_ui/accessibility/AccessibilitySettings.java
+index 4f88558..d2af148 100644
+--- a/components/browser_ui/accessibility/android/java/src/org/chromium/components/browser_ui/accessibility/AccessibilitySettings.java
++++ b/components/browser_ui/accessibility/android/java/src/org/chromium/components/browser_ui/accessibility/AccessibilitySettings.java
+@@ -16,3 +16,5 @@ import androidx.annotation.VisibleForTesting;
+ import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
+ import androidx.preference.PreferenceFragmentCompat;
++import androidx.preference.SeekBarPreference;
+ 
+@@ -25,2 +27,3 @@ import org.chromium.build.annotations.EnsuresNonNull;
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.BuildConfig;
+ import org.chromium.build.annotations.Nullable;
+@@ -39,2 +42,3 @@ import org.chromium.components.prefs.PrefChangeRegistrar;
+ import org.chromium.components.prefs.PrefChangeRegistrar.PrefObserver;
++import org.chromium.components.prefs.PrefService;
+ import org.chromium.components.user_prefs.UserPrefs;
+@@ -110,2 +114,64 @@ public class AccessibilitySettings extends PreferenceFragmentCompat
+ 
++    private static final String WEBKIT_DEFAULT_FONT_SIZE = "webkit.webprefs.default_font_size";
++    private static final String WEBKIT_MINIMUM_FONT_SIZE = "webkit.webprefs.minimum_font_size";
++
++    private void addWebFontSizePreferences(PrefService prefs) {
++        boolean ja = "ja".equals(java.util.Locale.getDefault().getLanguage());
++        PreferenceCategory category = new PreferenceCategory(getPreferenceManager().getContext());
++        category.setKey("extensive_web_font_size");
++        category.setTitle(ja ? "ウェブページの文字サイズ" : "Web page font size");
++        category.setOrder(-10);
++        category.setIconSpaceReserved(false);
++        assumeNonNull(getPreferenceScreen()).addPreference(category);
++        category.addPreference(
++                createFontSizePreference(
++                        prefs,
++                        WEBKIT_DEFAULT_FONT_SIZE,
++                        ja ? "フォントサイズ" : "Font size",
++                        ja
++                                ? "サイドパネル（ChatGPT・Claude など）を含むすべてのページの標準の文字サイズ（初期値 16）"
++                                : "Default text size of all pages, including side panels (default 16)",
++                        /* min= */ 9,
++                        /* max= */ 48,
++                        /* order= */ -9));
++        category.addPreference(
++                createFontSizePreference(
++                        prefs,
++                        WEBKIT_MINIMUM_FONT_SIZE,
++                        ja ? "最小フォントサイズ" : "Minimum font size",
++                        ja
++                                ? "これより小さい文字を表示しません（0 = 制限なし）"
++                                : "Never show text smaller than this (0 = no limit)",
++                        /* min= */ 0,
++                        /* max= */ 24,
++                        /* order= */ -8));
++    }
++
++    private SeekBarPreference createFontSizePreference(
++            PrefService prefs,
++            String prefName,
++            String title,
++            String summary,
++            int min,
++            int max,
++            int order) {
++        SeekBarPreference pref = new SeekBarPreference(getPreferenceManager().getContext());
++        pref.setKey("extensive_" + prefName);
++        pref.setPersistent(false);
++        pref.setTitle(title);
++        pref.setSummary(summary);
++        pref.setOrder(order);
++        pref.setIconSpaceReserved(false);
++        pref.setMin(min);
++        pref.setMax(max);
++        pref.setShowSeekBarValue(true);
++        pref.setValue(Math.max(min, Math.min(max, prefs.getInteger(prefName))));
++        pref.setOnPreferenceChangeListener(
++                (preference, newValue) -> {
++                    prefs.setInteger(prefName, (Integer) newValue);
++                    return true;
++                });
++        return pref;
++    }
++
+     @Override
+@@ -116,2 +182,8 @@ public class AccessibilitySettings extends PreferenceFragmentCompat
+         assertNonNull(mDelegate);
++        // ExtensiveChrome: desktop Android has the same web font size prefs as
++        // chrome://settings/fonts on desktop, but no UI for them. They apply to every
++        // page, including extension side panels (ChatGPT / Claude side chats).
++        if (BuildConfig.IS_DESKTOP_ANDROID) {
++            addWebFontSizePreferences(UserPrefs.get(mDelegate.getBrowserContextHandle()));
++        }
+         mPageZoomDefaultZoomPref = findPreference(PREF_PAGE_ZOOM_DEFAULT_ZOOM);
