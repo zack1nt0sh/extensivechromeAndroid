@@ -3,21 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIアシスタント</title>
+<title>AIサイドパネル</title>
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
 <header>
-  <div id="page" class="page"><span id="page-title">ページ未取得</span></div>
+  <nav id="providers" class="web-only row">
+    <button data-provider="gemini">Gemini</button>
+    <button data-provider="chatgpt">ChatGPT</button>
+    <button data-provider="claude">Claude</button>
+  </nav>
+  <div id="page" class="page api-only"><span id="page-title">ページ未取得</span></div>
+  <span class="spacer"></span>
   <button id="settings-btn" class="icon" title="設定" aria-label="設定">⚙</button>
 </header>
 
 <section id="settings" hidden>
   <h2>使い方を選ぶ</h2>
-  <label class="radio"><input type="radio" name="mode" value="google"> <strong>Googleアカウント（おすすめ）</strong><br>
-    <span class="note">gemini.google.com をこのパネルで開きます。Geminiアプリと同じ利用枠（Google AI Pro などの契約を含む）を使い、APIキーや従量課金は不要です。</span></label>
-  <label class="radio"><input type="radio" name="mode" value="api"> APIキー（Gemini API）<br>
+  <label class="radio"><input type="radio" name="mode" value="web"> <strong>各サービスのWeb版（おすすめ）</strong><br>
+    <span class="note">Gemini・ChatGPT・Claude をこのパネルで開き、あなたのアカウントでログインして使います。各サービスの通常の利用枠（契約プランを含む）を使い、APIキーや従量課金は不要です。</span></label>
+  <label class="radio"><input type="radio" name="mode" value="api"> Gemini API（APIキー）<br>
     <span class="note">Google AI Studio のキーを使います。無料枠では送信内容が改善に使われる場合があり、有料枠は従量課金です。</span></label>
+  <div id="web-settings">
+    <label>入力欄の文字サイズ（px） <input id="composer-px" type="number" min="10" max="24" step="1" value="15"></label>
+    <p class="note">ブラウザの文字サイズを大きくしていても、チャットの入力欄だけはこの大きさにして、本文を広く表示します。</p>
+  </div>
   <div id="api-settings">
     <label>APIキー <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..."></label>
     <label>モデル <input id="model" type="text" spellcheck="false" placeholder="gemini-flash-latest"></label>
@@ -27,7 +37,7 @@
     <button id="save-settings" class="primary">保存</button>
     <button id="close-settings">閉じる</button>
   </div>
-  <p class="note warn"><strong>注意：</strong>ボタンを押すと、表示中のページの内容がGoogle（Gemini）に送られます。
+  <p class="note warn"><strong>注意：</strong>ボタンを押すと、表示中のページの内容や画像が選んだAIサービスに送られます。
     患者情報・個人情報・パスワード・社外秘などが表示されたページでは使わないでください。</p>
 </section>
 
@@ -36,14 +46,14 @@
   <button data-prompt="このページの重要なポイントを3つ挙げて、それぞれ一文で説明してください。">要点3つ</button>
   <button data-prompt="このページを読んだ人が次に知りたくなりそうな質問を5つ挙げてください。">関連する質問</button>
   <button id="selection-btn">選択範囲を説明</button>
-  <button id="attach-btn" class="google-only" title="ページの内容を入力欄に入れるだけ（送信しない）">ページを添付</button>
-  <button id="gemini-login" class="google-only">ログイン</button>
+  <button id="attach-btn" class="web-only" title="ページの内容を入力欄に入れるだけ（送信しない）">ページを添付</button>
+  <button id="login-btn" class="web-only">ログイン</button>
 </section>
 
-<!-- Googleアカウント方式: Gemini そのものを表示 -->
-<main id="google-mode" hidden>
-  <div id="gemini-status" class="note"></div>
-  <iframe id="gemini" title="Gemini" allow="clipboard-read; clipboard-write; microphone"></iframe>
+<!-- Web版: 各サービスそのものを表示 -->
+<main id="web-mode" hidden>
+  <div id="status" class="note"></div>
+  <div id="frames"></div>
 </main>
 
 <!-- APIキー方式: 自前のチャット画面 -->

@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "ページAIアシスタント (Gemini)",
-  "short_name": "AIアシスタント",
-  "version": "0.2.0",
-  "description": "表示中のページをGemini（Googleアカウント／Geminiアプリと同じ利用枠）に読ませて、要約・質問をサイドパネルで行います（ExtensiveChrome内蔵）。",
+  "name": "AIサイドパネル（Gemini・ChatGPT・Claude）",
+  "short_name": "AIサイドパネル",
+  "version": "0.3.0",
+  "description": "表示中のページや画像を Gemini・ChatGPT・Claude（各サービスのWeb版、あなたのアカウントと通常の利用枠）に渡して、サイドパネルで質問できます（ExtensiveChrome内蔵）。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoUYAMq0gPzQRzimbDeWBfVAtSUXnO2q81h547AblIeGUjFgnFQas3rhpnT5ZpAb9MzVRxHJYaNCLWsZpUBaWq8U0m/T/5ZLiZuN/itsvbVbfHB/srAGy4cPER1vFh/JVLGC+4oAlwWxxW4D6dS7Tuv+0Bxrp80XyuGSIKHdzk5YmcJHdylTLS8kBZO9O5srJdb8VNFFkQEw/+0qjP2TyyG41i1/V30FGmHhNfxWG6YYnxTJUABskA98KGpaX+LV0Bim4wDPc1Ha4BRcf60a8vsYBSLbmeuwuUK476seMTWhOMrMowXsmc/uQ1XsPf4gdDJHbtBlMpeQL0BnSmCiBPwIDAQAB",
   "permissions": [
     "sidePanel",
@@ -18,7 +18,7 @@
     "<all_urls>"
   ],
   "action": {
-    "default_title": "AIアシスタント（このページについて質問）"
+    "default_title": "AIサイドパネル（このページについて質問）"
   },
   "side_panel": {
     "default_path": "panel.html"
@@ -32,10 +32,12 @@
   "content_scripts": [
     {
       "matches": [
-        "https://gemini.google.com/*"
+        "https://gemini.google.com/*",
+        "https://chatgpt.com/*",
+        "https://claude.ai/*"
       ],
       "js": [
-        "gemini_bridge.js"
+        "ai_bridge.js"
       ],
       "all_frames": true,
       "run_at": "document_idle"
