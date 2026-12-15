@@ -108,42 +108,53 @@
   // ---- fix drags that come from the page (another view) ------------------------
   let lastDragOver = 0;
   let overlayTimer = null;
+  let clearing = false;
   const clearOverlay = () => {
-    const target = document.elementFromPoint(1, 1) || document.body;
-    for (const type of ['dragleave', 'dragend']) {
-      (target || document).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true }));
-      document.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true }));
+    if (clearing) return;           // our own synthetic events must not recurse
+    clearing = true;
+    try {
+      const target = document.elementFromPoint(1, 1) || document.body || document;
+      for (const type of ['dragleave', 'dragend']) {
+        target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true }));
+      }
+    } finally {
+      clearing = false;
     }
   };
   const armOverlayTimer = () => {
     clearTimeout(overlayTimer);
     overlayTimer = setTimeout(() => { if (Date.now() - lastDragOver > 600) clearOverlay(); }, 800);
   };
-  window.addEventListener('dragenter', () => { lastDragOver = Date.now(); armOverlayTimer(); }, true);
-  window.addEventListener('dragover', () => { lastDragOver = Date.now(); armOverlayTimer(); }, true);
-  window.addEventListener('dragend', clearOverlay, true);
+  // Only real (trusted) drag events count; ours are synthetic.
+  const onDragActivity = (e) => { if (!e.isTrusted) return; lastDragOver = Date.now(); armOverlayTimer(); };
+  window.addEventListener('dragenter', onDragActivity, true);
+  window.addEventListener('dragover', onDragActivity, true);
+  window.addEventListener('dragend', (e) => { if (e.isTrusted) setTimeout(clearOverlay, 0); }, true);
   window.addEventListener('drop', (event) => {
+    if (synthetic || !event.isTrusted) return;
     clearTimeout(overlayTimer);
-    if (synthetic) return;
     const dt = event.dataTransfer;
     if (dt && dt.files && dt.files.length) { setTimeout(clearOverlay, 300); return; }
     // An image dragged from a web page arrives as a URL / HTML, not a file:
     // ask the panel to fetch it and attach it as a file instead.
     let url = '';
     try {
-      url = (dt.getData('text/uri-list') || '').split('\n').find((l) => l && !l.startsWith('#')) || '';
+      url = (dt.getData('text/uri-list') || '').split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#')) || '';
       if (!url) {
         const m = (dt.getData('text/html') || '').match(/<img[^>]+src=["']([^"']+)["']/i);
         if (m) url = m[1];
       }
     } catch (e) {}
+    if (!url) { setTimeout(clearOverlay, 300); return; }  // let the site handle text drops
     event.preventDefault();
     event.stopImmediatePropagation();
     setTimeout(clearOverlay, 50);
-    if (url) post({ type: 'extensive-fetch-image', url });
+    post({ type: 'extensive-fetch-image', url });
   }, true);
-  // Any tap after a drag also clears a stuck overlay.
-  window.addEventListener('pointerdown', () => { if (Date.now() - lastDragOver < 60000) clearOverlay(); }, true);
+  // A tap shortly after a drag also clears a stuck overlay.
+  window.addEventListener('pointerdown', (e) => {
+    if (e.isTrusted && lastDragOver && Date.now() - lastDragOver < 60000) { lastDragOver = 0; clearOverlay(); }
+  }, true);
 
   // ---- messages from the panel ---------------------------------------------
   window.addEventListener('message', async (event) => {
