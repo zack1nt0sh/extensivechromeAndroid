@@ -28,6 +28,22 @@ jobs:
           ls -d content_shell.app
           /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' content_shell.app/Info.plist | tee bundle_id.txt
 
+      - name: Re-sign with BrowserEngineKit entitlements (simulator only)
+        run: |
+          ent() {  # ent <file> <key>...
+            { echo '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>'
+              for k in "${@:2}"; do echo "<key>$k</key><true/>"; done
+              echo '</dict></plist>'; } > "$1"
+          }
+          ent content.plist com.apple.developer.web-browser-engine.webcontent com.apple.developer.cs.allow-jit dynamic-codesigning
+          ent network.plist com.apple.developer.web-browser-engine.networking
+          ent gpu.plist com.apple.developer.web-browser-engine.rendering
+          ent app.plist com.apple.developer.web-browser com.apple.developer.web-browser-engine.host com.apple.developer.kernel.extended-virtual-addressing
+          codesign --force --sign - --entitlements content.plist content_shell.app/Extensions/content_process.appex
+          codesign --force --sign - --entitlements network.plist content_shell.app/Extensions/network_process.appex
+          codesign --force --sign - --entitlements gpu.plist content_shell.app/Extensions/gpu_process.appex
+          codesign --force --sign - --entitlements app.plist content_shell.app
+
       - name: Code signature and entitlements
         run: |
           for b in content_shell.app content_shell.app/PlugIns/*.appex content_shell.app/Extensions/*.appex; do
