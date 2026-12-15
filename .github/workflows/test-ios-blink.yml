@@ -33,7 +33,7 @@ jobs:
           for b in content_shell.app content_shell.app/PlugIns/*.appex content_shell.app/Extensions/*.appex; do
             [ -e "$b" ] || continue
             echo "=== $b"; codesign -dv "$b" 2>&1 | grep -E 'Identifier|Signature|TeamIdentifier' || true
-            codesign -d --entitlements - --xml "$b" 2>/dev/null | plutil -p - 2>/dev/null || echo "(no entitlements)"
+            codesign -d --entitlements :- "$b" 2>/dev/null | grep -E '<key>|<string>|<true/>' | sed 's/^[[:space:]]*//' | paste -sd' ' - || true
           done
           find content_shell.app -maxdepth 2 -name '*.appex'
 
@@ -76,7 +76,8 @@ jobs:
         if: always()
         run: |
           mkdir -p shots/crashes
-          find ~/Library/Logs/DiagnosticReports -newer bundle_id.txt -name '*.ips' 2>/dev/null | head -10 | while read -r f; do
+          sleep 20
+          find ~/Library/Logs -name '*.ips' -mmin -40 2>/dev/null | grep -i -E 'content|process|network|gpu' | head -8 | while read -r f; do
             cp "$f" shots/crashes/
             echo "=== $(basename "$f")"
             python3 - "$f" <<'PY'
@@ -101,4 +102,4 @@ jobs:
           gh release view ios-blink-sim-test --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create ios-blink-sim-test --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
               --title "Blink iPad Simulator smoke test" --notes "Screenshots of the experimental Blink (Chromium) iPad Simulator build."
-          gh release upload ios-blink-sim-test --repo "$GITHUB_REPOSITORY" shots/* --clobber
+          find shots -type f -print0 | xargs -0 gh release upload ios-blink-sim-test --repo "$GITHUB_REPOSITORY" --clobber
