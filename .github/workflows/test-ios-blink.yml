@@ -28,6 +28,15 @@ jobs:
           ls -d content_shell.app
           /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' content_shell.app/Info.plist | tee bundle_id.txt
 
+      - name: Code signature and entitlements
+        run: |
+          for b in content_shell.app content_shell.app/PlugIns/*.appex content_shell.app/Extensions/*.appex; do
+            [ -e "$b" ] || continue
+            echo "=== $b"; codesign -dv "$b" 2>&1 | grep -E 'Identifier|Signature|TeamIdentifier' || true
+            codesign -d --entitlements - --xml "$b" 2>/dev/null | plutil -p - 2>/dev/null || echo "(no entitlements)"
+          done
+          find content_shell.app -maxdepth 2 -name '*.appex'
+
       - name: Boot an iPad simulator
         id: sim
         run: |
@@ -62,6 +71,27 @@ jobs:
             --predicate 'process CONTAINS "content_shell" OR process CONTAINS "Content"' > shots/blink-log.txt 2>/dev/null || true
           grep -i -E 'crash|fatal|error' shots/blink-log.txt | tail -40 || true
           xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i content || true
+
+      - name: Crash reports
+        if: always()
+        run: |
+          mkdir -p shots/crashes
+          find ~/Library/Logs/DiagnosticReports -newer bundle_id.txt -name '*.ips' 2>/dev/null | head -10 | while read -r f; do
+            cp "$f" shots/crashes/
+            echo "=== $(basename "$f")"
+            python3 - "$f" <<'PY'
+          import json, sys
+          lines = open(sys.argv[1]).read().split('\n', 1)
+          d = json.loads(lines[1])
+          print('process:', d.get('procName'), '| exception:', d.get('exception'), '| termination:', d.get('termination', {}).get('indicator'))
+          asi = d.get('asi'); print('asi:', asi)
+          t = next((t for t in d.get('threads', []) if t.get('triggered')), None)
+          imgs = d.get('usedImages', [])
+          for fr in (t or {}).get('frames', [])[:15]:
+              img = imgs[fr.get('imageIndex', 0)] if imgs else {}
+              print('  ', img.get('name', '?'), fr.get('symbol', ''), hex(fr.get('imageOffset', 0)))
+          PY
+          done
 
       - name: Publish screenshots
         if: always()
