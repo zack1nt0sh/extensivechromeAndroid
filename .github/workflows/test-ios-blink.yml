@@ -1,0 +1,74 @@
+# Smoke test of the experimental Blink (Chromium engine) iPad Simulator build:
+# downloads the published app, boots an iPad simulator on a free macOS runner,
+# opens a page and takes screenshots (pre-release "ios-blink-sim-test").
+name: test-ios-blink
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag of the simulator build (ios-sim-v...)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Download app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.zip'
+          unzip -q ./*.zip
+          ls -d content_shell.app
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' content_shell.app/Info.plist | tee bundle_id.txt
+
+      - name: Boot an iPad simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list -j devices available | python3 -c '
+          import json, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              if "iOS" not in runtime: continue
+              ver = tuple(int(x) for x in runtime.split("iOS-")[-1].split("-"))
+              for d in devices:
+                  if d["name"].startswith("iPad") and (best is None or ver > best[0]): best = (ver, d["udid"])
+          print(best[1])')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Install, launch, screenshot
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p shots
+          BID=$(cat bundle_id.txt)
+          xcrun simctl install "$UDID" content_shell.app
+          xcrun simctl launch "$UDID" "$BID" https://example.com/ || true
+          sleep 25
+          xcrun simctl io "$UDID" screenshot shots/blink-1-example.png
+          xcrun simctl terminate "$UDID" "$BID" || true
+          xcrun simctl launch "$UDID" "$BID" https://www.wikipedia.org/ || true
+          sleep 30
+          xcrun simctl io "$UDID" screenshot shots/blink-2-wikipedia.png
+          xcrun simctl spawn "$UDID" log show --last 5m --style compact \
+            --predicate 'process CONTAINS "content_shell" OR process CONTAINS "Content"' > shots/blink-log.txt 2>/dev/null || true
+          grep -i -E 'crash|fatal|error' shots/blink-log.txt | tail -40 || true
+          xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i content || true
+
+      - name: Publish screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-blink-sim-test --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create ios-blink-sim-test --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "Blink iPad Simulator smoke test" --notes "Screenshots of the experimental Blink (Chromium) iPad Simulator build."
+          gh release upload ios-blink-sim-test --repo "$GITHUB_REPOSITORY" shots/* --clobber
