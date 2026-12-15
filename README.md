@@ -101,6 +101,7 @@ scripts/sync.sh && scripts/apply_patches.sh && scripts/build.sh release
 - 実機のiPadにはインストールできません（AppleはWebKit以外のエンジンを、審査を通った開発者にしか認めていないため）。
 - Chrome拡張機能には対応していません（上流のiOS版Blinkに拡張機能の実装がないため）。
 - 成果物はReleasesのプレリリース（`ios-sim-v...`）に出ます。Xcodeの入ったMacで `xcrun simctl install booted content_shell.app` を実行して試せます。
+- **検証結果（2026-12-15）：ビルドは成功するが、ページは表示されない。** 描画・通信・GPU の子プロセスは Apple の BrowserEngineKit の権限（`com.apple.developer.web-browser-engine.*`）がないと起動できず、この権限はシミュレーターでも Apple の正式な許可（プロビジョニング）なしには付けられない（付けると「署名が不正」として強制終了される）。Apple に承認された開発者でない限り、Chromium エンジンの iPad 版は動かせない。iPad は WebKit 版（`ios-webkit/`）を使う。
 
 ## iPad版（WebKit試作・実機で動く版）
 

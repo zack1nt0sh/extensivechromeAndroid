@@ -45,3 +45,13 @@
 - Android：パッチ0003（ダイアログ）、0004（文字サイズ）、0005（AIアシスタント）の実機動作
 - iPad：実機での動作全般（シミュレーターでは確認済み）、ChatGPT にログインした状態でのサイドパネル
 - AIアシスタント：実際の Gemini 応答（CI で試すには、無料 API キーを `GEMINI_API_KEY` という名前のリポジトリ Secret に登録すると、iPad シミュレーターのテストで自動確認されます）
+
+## 4. iPad Blink版（Chromium エンジン）の検証結果
+
+GitHub の無料 macOS ランナーで 3 段・約 15 時間でビルドは完成したが、iPad シミュレーターで起動するとページが表示されない。
+クラッシュレポートの解析結果：
+
+1. 署名なし／アドホック署名では、描画プロセスが V8 の JIT 初期化（BrowserEngineCore）で、通信・GPU プロセスが BrowserEngineKit の初期化で異常終了する（権限がない）。
+2. BrowserEngineKit の権限をアドホック署名で付けると、シミュレーターでも「Taskgated Invalid Signature」で強制終了される。
+
+→ Chromium エンジンは、Apple に承認された開発者の正式な権限なしには iPad（シミュレーター含む）で動かせない。iPad は WebKit 版で進める。
