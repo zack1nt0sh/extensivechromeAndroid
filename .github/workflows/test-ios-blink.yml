@@ -42,7 +42,7 @@ jobs:
           codesign --force --sign - --entitlements content.plist content_shell.app/Extensions/content_process.appex
           codesign --force --sign - --entitlements network.plist content_shell.app/Extensions/network_process.appex
           codesign --force --sign - --entitlements gpu.plist content_shell.app/Extensions/gpu_process.appex
-          codesign --force --sign - --entitlements app.plist content_shell.app
+          codesign --force --sign - content_shell.app  # host app: no restricted entitlements
 
       - name: Code signature and entitlements
         run: |
